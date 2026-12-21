@@ -30,6 +30,7 @@ ASSETS = {
     "mercury.jpg": ("https://www.solarsystemscope.com/textures/download/2k_mercury.jpg", 1024),
     "venus.jpg": ("https://www.solarsystemscope.com/textures/download/2k_venus_surface.jpg", 1024),
     "earth.jpg": ("https://www.solarsystemscope.com/textures/download/2k_earth_daymap.jpg", 2048),
+    "moon.jpg": ("https://www.solarsystemscope.com/textures/download/2k_moon.jpg", 1024),
     "mars.jpg": ("https://www.solarsystemscope.com/textures/download/2k_mars.jpg", 1024),
     "jupiter.jpg": ("https://www.solarsystemscope.com/textures/download/2k_jupiter.jpg", 2048),
     "saturn.jpg": ("https://www.solarsystemscope.com/textures/download/2k_saturn.jpg", 2048),

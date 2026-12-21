@@ -243,6 +243,16 @@ export function createSolarSystem(initialDate: Date): SolarSystemHandle {
           tex.magFilter = THREE.LinearFilter;
           mat.map = tex;
           mat.color.set('#ffffff');
+          if (def.id === 'earth') {
+            // Exaggerated surface relief + slight vibrancy so continents & mountains pop in VR
+            mat.bumpMap = tex;
+            mat.bumpScale = 0.085;
+            mat.roughness = 0.58;
+            mat.metalness = 0.12;
+            mat.emissiveMap = tex;
+            mat.emissive = new THREE.Color('#284b7a');
+            mat.emissiveIntensity = 0.28;
+          }
           mat.needsUpdate = true;
         },
         undefined,
@@ -310,9 +320,32 @@ export function createSolarSystem(initialDate: Date): SolarSystemHandle {
   const asteroidBelt = createAsteroidBelt();
   root.add(asteroidBelt);
 
-  // Earth's Moon
-  const moonMat = new THREE.MeshStandardMaterial({ color: '#c4c8cf', roughness: 0.95 });
-  const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 16), moonMat);
+  // Earth's Moon with exaggerated crater bump relief
+  const moonMat = new THREE.MeshStandardMaterial({
+    color: '#d6d9e0',
+    roughness: 0.92,
+    metalness: 0.02,
+  });
+  textureLoader.load(
+    './assets/textures/moon.jpg',
+    (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      moonMat.map = tex;
+      moonMat.bumpMap = tex;
+      moonMat.bumpScale = 0.14;
+      moonMat.color.set('#ffffff');
+      moonMat.emissiveMap = tex;
+      moonMat.emissive = new THREE.Color('#6b7280');
+      moonMat.emissiveIntensity = 0.22;
+      moonMat.needsUpdate = true;
+    },
+    undefined,
+    () => {},
+  );
+  const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), moonMat);
   moonMesh.scale.setScalar(0.022);
   root.add(moonMesh);
 
