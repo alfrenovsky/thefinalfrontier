@@ -1,0 +1,17 @@
+# Copy this file to docker-compose.override.yml and customize for your host/environment.
+# docker-compose.override.yml is gitignored so local ports and infrastructure settings stay private.
+
+services:
+  dev:
+    ports:
+      # Change the left side to expose on a different host port or bind address (e.g. "127.0.0.1:5173:5173")
+      - "5173:5173"
+    environment:
+      - CHOKIDAR_USEPOLLING=true
+    # Example: attach to an external reverse-proxy network
+    # networks:
+    #   - proxy
+
+# networks:
+#   proxy:
+#     external: true

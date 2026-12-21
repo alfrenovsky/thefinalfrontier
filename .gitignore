@@ -4,6 +4,7 @@ dist/
 public/assets/raw/
 
 # Secrets & local environment
+docker-compose.override.yml
 .env
 .env.*
 *.pem
