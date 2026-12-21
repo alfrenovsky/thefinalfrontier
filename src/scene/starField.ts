@@ -32,7 +32,7 @@ export interface StarFieldHandle {
   starCount: number;
   sourceLabel: string;
   namedStars: NamedStar[];
-  update(blendInterstellar: number, pixelRatio: number, cameraPos: THREE.Vector3): void;
+  update(blendInterstellar: number, pixelRatio: number, cameraPos: THREE.Vector3, vrMode?: boolean): void;
   setOriginPc(x: number, y: number, z: number): void;
   ready: Promise<void>;
 }
@@ -166,6 +166,7 @@ export function createStarField(): StarFieldHandle {
       uBlendInterstellar: { value: 0.0 },
       uOriginPc: { value: new THREE.Vector3(0, 0, 0) },
       uCamPos: { value: new THREE.Vector3(0, 0, 0) },
+      uVrSoftness: { value: 0.0 },
     },
     vertexShader: /* glsl */ `
       attribute vec3 aColor;
@@ -176,9 +177,11 @@ export function createStarField(): StarFieldHandle {
       uniform float uBlendInterstellar;
       uniform vec3 uOriginPc;
       uniform vec3 uCamPos;
+      uniform float uVrSoftness;
 
       varying vec3 vColor;
       varying float vAlpha;
+      varying float vDefocus;
 
       void main() {
         vec3 starPc = position - uOriginPc;
@@ -195,29 +198,41 @@ export function createStarField(): StarFieldHandle {
         float skySize = aSize * uPixelRatio * 1.15;
         float spaceSize = aSize * uPixelRatio * clamp(28.0 / sqrt(viewDist), 0.75, 4.2);
 
-        gl_PointSize = clamp(mix(skySize, spaceSize, uBlendInterstellar), 2.2, 48.0);
+        // Optical defocus for distant/tiny stars to prevent sub-pixel shimmer & moiré during VR roll
+        float faintDefocus = clamp((2.6 - aSize) / 1.8, 0.0, 1.0);
+        float distDefocus = smoothstep(140.0, 900.0, viewDist) * uBlendInterstellar;
+        vDefocus = clamp(max(faintDefocus * 0.75, distDefocus) + uVrSoftness * 0.28, 0.0, 1.0);
+
+        float minPx = mix(2.8, 3.6, uVrSoftness);
+        float basePx = mix(skySize, spaceSize, uBlendInterstellar);
+        gl_PointSize = clamp(basePx + vDefocus * mix(0.6, 1.4, uVrSoftness), minPx, 48.0);
         gl_Position = projectionMatrix * mvPosition;
 
         vColor = aColor;
-        vAlpha = mix(0.88, 1.0, uBlendInterstellar);
+        float baseAlpha = mix(0.86, 1.0, uBlendInterstellar);
+        // Slightly lower alpha as defocus grows so energy stays balanced & calm
+        vAlpha = baseAlpha * mix(1.0, 0.62, vDefocus);
       }
     `,
     fragmentShader: /* glsl */ `
       varying vec3 vColor;
       varying float vAlpha;
+      varying float vDefocus;
 
       void main() {
         vec2 cxy = 2.0 * gl_PointCoord - 1.0;
         float r2 = dot(cxy, cxy);
         if (r2 > 1.0) discard;
 
-        // Soft diffused glowing sphere: luminous core + wide smooth halo + zero hard edge
-        float edge = 1.0 - smoothstep(0.35, 1.0, r2);
-        float core = exp(-r2 * 6.5);
-        float halo = exp(-r2 * 2.1) * 0.62;
-        float intensity = clamp((core + halo) * edge, 0.0, 1.0);
+        // Soft diffused sphere; blends wider & gentler when defocused
+        float edge = 1.0 - smoothstep(mix(0.32, 0.08, vDefocus), 1.0, r2);
+        float coreFalloff = mix(6.8, 2.8, vDefocus);
+        float haloFalloff = mix(2.1, 1.35, vDefocus);
+        float core = exp(-r2 * coreFalloff);
+        float halo = exp(-r2 * haloFalloff) * 0.62;
+        float intensity = clamp((core * mix(1.0, 0.58, vDefocus) + halo) * edge, 0.0, 1.0);
 
-        vec3 col = mix(vColor, vec3(1.0), core * 0.65);
+        vec3 col = mix(vColor, vec3(1.0), core * mix(0.62, 0.28, vDefocus));
         gl_FragColor = vec4(col * intensity, intensity * vAlpha);
       }
     `,
@@ -248,10 +263,11 @@ export function createStarField(): StarFieldHandle {
     setOriginPc(x: number, y: number, z: number) {
       material.uniforms.uOriginPc.value.set(x, y, z);
     },
-    update(blendInterstellar: number, pixelRatio: number, cameraPos: THREE.Vector3) {
+    update(blendInterstellar: number, pixelRatio: number, cameraPos: THREE.Vector3, vrMode = false) {
       material.uniforms.uBlendInterstellar.value = blendInterstellar;
       material.uniforms.uPixelRatio.value = pixelRatio;
       material.uniforms.uCamPos.value.copy(cameraPos);
+      material.uniforms.uVrSoftness.value = vrMode ? 1.0 : 0.0;
       solMarker.visible = blendInterstellar > 0.02;
       (solMarker.material as THREE.SpriteMaterial).opacity = blendInterstellar;
     },

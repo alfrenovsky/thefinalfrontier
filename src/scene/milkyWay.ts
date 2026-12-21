@@ -105,11 +105,14 @@ export function createMilkyWayBackdrop(): MilkyWayBackdrop {
     (texture) => {
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.mapping = THREE.EquirectangularReflectionMapping;
+      texture.generateMipmaps = true;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.magFilter = THREE.LinearFilter;
       const texMaterial = new THREE.MeshBasicMaterial({
         map: texture,
         side: THREE.BackSide,
         depthWrite: false,
-        color: new THREE.Color(0.85, 0.88, 0.95),
+        color: new THREE.Color(0.76, 0.80, 0.90),
       });
       mesh.material = texMaterial;
       fallbackMaterial.dispose();

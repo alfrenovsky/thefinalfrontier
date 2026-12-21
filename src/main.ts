@@ -473,7 +473,7 @@ const animate = () => {
     solarSystem.updateLabelsForCamera(worldCamPos, solarOpacity);
   }
   milkyWay.mesh.position.copy(worldCamPos);
-  starField.update(scaleManager.blend, renderer.getPixelRatio(), worldCamPos);
+  starField.update(scaleManager.blend, renderer.getPixelRatio(), worldCamPos, xr.isPresenting());
   nebulae.update(clock.elapsedTime, scaleManager.blend, !inFlight);
 
   renderer.render(scene, camera);

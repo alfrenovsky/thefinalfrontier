@@ -49,6 +49,9 @@ function createSunGlowTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   return tex;
 }
 
@@ -111,6 +114,9 @@ function createRingTexture(isSaturn: boolean): THREE.CanvasTexture {
   ctx.fillRect(0, 0, 256, 16);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
   return tex;
 }
 
@@ -162,7 +168,7 @@ function createAsteroidBelt(): THREE.Points {
     map: orbTex,
     vertexColors: true,
     transparent: true,
-    opacity: 0.6,
+    opacity: 0.42,
     depthWrite: false,
     sizeAttenuation: true,
   });
@@ -232,6 +238,9 @@ export function createSolarSystem(initialDate: Date): SolarSystemHandle {
         `./assets/textures/${def.textureFile}`,
         (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
+          tex.generateMipmaps = true;
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.magFilter = THREE.LinearFilter;
           mat.map = tex;
           mat.color.set('#ffffff');
           mat.needsUpdate = true;
