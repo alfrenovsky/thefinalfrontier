@@ -378,7 +378,7 @@ const animate = () => {
       ambientAudio.playChime(sample.chapterIndex);
       hud.showChapterWhisper(sample.chapter);
     }
-    const flightSpinRadPerSec = (Math.PI * 2) / 10; // 1 full horizontal turn every 10 seconds
+    const horizonRollRadPerSec = (Math.PI * 2) / 20; // 1 full horizon roll every 20 seconds
     if (xr.isPresenting()) {
       xr.setRigPosition(sample.position.x, sample.position.y, sample.position.z);
       if (needsXRFlightAlign) {
@@ -386,19 +386,18 @@ const animate = () => {
         needsXRFlightAlign = false;
       }
       if (!flight.paused) {
-        xr.rig.rotation.y += flightSpinRadPerSec * dt;
+        const viewForward = new THREE.Vector3();
+        camera.getWorldDirection(viewForward);
+        xr.rig.rotateOnWorldAxis(viewForward.normalize(), horizonRollRadPerSec * dt);
       }
     } else {
       xr.setRigPosition(0, 0, 0);
-      if (!flight.paused) {
-        const horiz = sample.position.clone().sub(sample.lookAt);
-        horiz.applyAxisAngle(new THREE.Vector3(0, 1, 0), flightSpinRadPerSec * clock.elapsedTime * 0.2);
-        camera.position.copy(sample.lookAt).add(horiz);
-      } else {
-        camera.position.copy(sample.position);
-      }
+      camera.position.copy(sample.position);
       controls.target.copy(sample.lookAt);
       camera.lookAt(sample.lookAt);
+      if (!flight.paused) {
+        camera.rotateZ(horizonRollRadPerSec * clock.elapsedTime);
+      }
     }
   } else {
     // Keep camera & orbit pivot smoothly locked to moving targets (planets / ISS)
