@@ -86,6 +86,7 @@ starField.ready.then(() => {
 
 let simDate = new Date();
 let daysPerSec = 1 / 86400; // real-time default
+let userOrbitsVisible = true;
 
 const solarSystem = createSolarSystem(simDate);
 scene.add(solarSystem.root);
@@ -253,7 +254,12 @@ const hud = createHud(app, {
       focusPreset(activeTargetId);
     }
   },
-  onToggleOrbits: (visible) => solarSystem.setOrbitsVisible(visible),
+  onToggleOrbits: (visible) => {
+    userOrbitsVisible = visible;
+    if (!flight.active) {
+      solarSystem.setOrbitsVisible(visible);
+    }
+  },
   onTimeSpeedChange: (val) => {
     daysPerSec = val;
   },
@@ -267,6 +273,10 @@ const hud = createHud(app, {
       trueScaleEnabled = false;
       solarSystem.setTrueScale(false);
     }
+    // Clean cinematic flight: hide all orbits and labels while flying
+    solarSystem.setOrbitsVisible(false);
+    solarSystem.setLabelsVisible(false);
+    starLabelGroup.visible = false;
     const worldCam = new THREE.Vector3();
     camera.getWorldPosition(worldCam);
     const chapter = flight.start(worldCam, controls.target);
@@ -279,6 +289,8 @@ const hud = createHud(app, {
     flight.stop();
     ambientAudio.setEnabled(false);
     hud.setFlightActive(false);
+    solarSystem.setOrbitsVisible(userOrbitsVisible);
+    solarSystem.setLabelsVisible(true);
     if (!xr.isPresenting()) {
       xr.setRigPosition(0, 0, 0);
       controls.update();
@@ -370,8 +382,9 @@ const animate = () => {
 
   // Cross-fade solar system vs 3D parallax starfield
   const solarOpacity = 1 - scaleManager.blend;
+  const inFlight = flight.active;
   solarSystem.setOpacity(solarOpacity);
-  starLabelGroup.visible = scaleManager.blend > 0.2;
+  starLabelGroup.visible = !inFlight && scaleManager.blend > 0.2;
 
   const worldCamPos = new THREE.Vector3();
   camera.getWorldPosition(worldCamPos);
@@ -384,10 +397,14 @@ const animate = () => {
     camera.updateProjectionMatrix();
   }
 
-  solarSystem.updateLabelsForCamera(worldCamPos, solarOpacity);
+  if (inFlight) {
+    solarSystem.setLabelsVisible(false);
+  } else {
+    solarSystem.updateLabelsForCamera(worldCamPos, solarOpacity);
+  }
   milkyWay.mesh.position.copy(worldCamPos);
   starField.update(scaleManager.blend, renderer.getPixelRatio(), worldCamPos);
-  nebulae.update(clock.elapsedTime, scaleManager.blend);
+  nebulae.update(clock.elapsedTime, scaleManager.blend, !inFlight);
 
   renderer.render(scene, camera);
 

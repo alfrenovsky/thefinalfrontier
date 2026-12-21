@@ -65,7 +65,7 @@ export function createHud(container: HTMLElement, callbacks: HudCallbacks): HudH
     </div>
 
     <div class="hud-row">
-      <button id="btn-flight-start" class="flight-cta">✦ Start Meditation Flight</button>
+      <button id="btn-flight-start" class="flight-cta">✦ Start Flight</button>
     </div>
 
     <div class="hud-row">

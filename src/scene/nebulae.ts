@@ -391,7 +391,7 @@ function createEmbeddedCluster(count: number, radius: number, tintHex: string, s
 export interface NebulaeHandle {
   group: THREE.Group;
   getNebulaPosition(id: string, out: THREE.Vector3): boolean;
-  update(elapsedSec: number, blendInterstellar: number): void;
+  update(elapsedSec: number, blendInterstellar: number, showLabels?: boolean): void;
 }
 
 export function createNebulae(pcToScene: number): NebulaeHandle {
@@ -470,7 +470,7 @@ export function createNebulae(pcToScene: number): NebulaeHandle {
       out.copy(p);
       return true;
     },
-    update(elapsedSec: number, blendInterstellar: number) {
+    update(elapsedSec: number, blendInterstellar: number, showLabels = true) {
       // Gently visible as luminous wisps from Solar System; full lush 3D presence in interstellar mode
       const visScale = 0.28 + 0.72 * blendInterstellar;
       for (const mat of animatedMaterials) {
@@ -482,7 +482,7 @@ export function createNebulae(pcToScene: number): NebulaeHandle {
         item.mat.uniforms.uOpacity.value = item.base * visScale;
       }
       for (const sprite of labelSprites) {
-        sprite.visible = blendInterstellar > 0.18;
+        sprite.visible = showLabels && blendInterstellar > 0.18;
       }
     },
   };

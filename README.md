@@ -1,6 +1,6 @@
 # The Final Frontier — Space & Star VR Explorer
 
-An interactive 3D space navigation and **VR meditation** experience built with **WebXR, Three.js, TypeScript, and Vite**. Preview it directly in any desktop browser and launch into immersive stereoscopic VR on **Meta Quest 2** from any HTTPS host.
+An interactive 3D space navigation and **VR relaxation** experience built with **WebXR, Three.js, TypeScript, and Vite**. Preview it directly in any desktop browser and launch into immersive stereoscopic VR on **Meta Quest 2** from any HTTPS host.
 
 ---
 
@@ -10,7 +10,7 @@ An interactive 3D space navigation and **VR meditation** experience built with *
 - **International Space Station (ISS):** Detailed 3D ISS model with copper-gold solar arrays, radiators, blinking navigation beacons, and a 51.64° inclined orbit driven by its real ~92.68-minute period.
 - **86,104 Real 3D Stars (HYG v4.2):** Spectral blackbody colors from B-V index rendered in a single Quest-friendly GLSL `Points` shader, with seamless **Solar System (AU) ↔ Interstellar (parsec)** dual-scale navigation.
 - **Deep-Sky Nebulae & Galaxy:** Layered volumetric-style GLSL **Orion (M42)**, **Carina**, **Eagle (M16)**, **Rosette**, **Crab (M1)**, **Ring (M57)** nebulae, and the rotating **Andromeda Galaxy (M31)** placed along their real sky directions.
-- **Guided Meditation Flight (~6 min loop):** Smooth 7-chapter VR-comfort tour (Earth & ISS → Mars → Jupiter → Saturn's rings → Deep Space departure → *through* the Orion Nebula → Carina & Andromeda vista) with:
+- **Guided Flight (~6 min loop):** Smooth 7-chapter VR-comfort tour (Earth & ISS → Mars → Jupiter → Saturn's rings → Deep Space departure → *through* the Orion Nebula → Carina & Andromeda vista) with labels and orbit lines hidden during flight, plus:
   - Full 360° head-look freedom on Quest 2 (`xr.rig` moves along the curve)
   - Zero-asset **Web Audio API** ambient space drone & transition chimes
   - Optional toggleable 16s box-breathing pulse ring
@@ -58,7 +58,7 @@ No host Node.js or Python installation is required — everything runs in contai
 | **6-DoF Movement** | Left thumbstick |
 | **Snap-Turn (comfort)** | Right thumbstick left / right |
 | **Vertical Ascend / Descend** | Right thumbstick up / down |
-| **Head Look** | Always free 360° (including during Meditation Flight) |
+| **Head Look** | Always free 360° (including during Flight) |
 
 ---
 
@@ -77,7 +77,7 @@ No host Node.js or Python installation is required — everything runs in contai
 ├── public/assets/              # Open astronomy data & attribution
 └── src/
     ├── main.ts                 # Render loop, dual-scale camera, follow-target tracking
-    ├── audio/ambientAudio.ts   # Procedural Web Audio API meditation soundscape
+    ├── audio/ambientAudio.ts   # Procedural Web Audio API ambient space soundscape
     ├── controls/
     │   ├── onshapeControls.ts  # Onshape mouse navigation & exponential wheel zoom
     │   ├── meditationFlight.ts # 7-chapter guided VR comfort tour
@@ -93,7 +93,7 @@ No host Node.js or Python installation is required — everything runs in contai
     │   ├── milkyWay.ts         # Sky backdrop texture + procedural GLSL fallback
     │   ├── nebulae.ts          # Volumetric-style nebulae & spiral galaxy
     │   └── labels.ts           # Lightweight sprite labels with distance fade
-    └── ui/hud.ts               # Main panel, Meditation bar, chapter whisper, breathing ring
+    └── ui/hud.ts               # Main panel, Flight bar, chapter whisper, breathing ring
 ```
 
 ---

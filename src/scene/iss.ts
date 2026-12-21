@@ -10,6 +10,8 @@ export interface IssHandle {
   orbitLine: THREE.Line;
   update(simDate: Date, earthPos: THREE.Vector3, earthVisualRadius: number, trueScale: boolean, elapsedSec: number): void;
   setOpacity(opacity: number): void;
+  setLabelVisible(visible: boolean): void;
+  setOrbitVisible(visible: boolean): void;
   getWorldPosition(out: THREE.Vector3): THREE.Vector3;
 }
 
@@ -203,6 +205,12 @@ export function createISS(): IssHandle {
       orbitGroup.visible = opacity > 0.02;
       orbitMat.opacity = 0.45 * opacity;
       (label.material as THREE.SpriteMaterial).opacity = opacity;
+    },
+    setLabelVisible(visible: boolean) {
+      label.visible = visible;
+    },
+    setOrbitVisible(visible: boolean) {
+      orbitLine.visible = visible;
     },
     getWorldPosition(out: THREE.Vector3) {
       orbitGroup.updateWorldMatrix(true, false);

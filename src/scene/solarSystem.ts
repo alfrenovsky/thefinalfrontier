@@ -27,6 +27,7 @@ export interface SolarSystemHandle {
   moonMesh: THREE.Mesh;
   setTrueScale(trueScale: boolean): void;
   setOrbitsVisible(visible: boolean): void;
+  setLabelsVisible(visible: boolean): void;
   updateEphemeris(date: Date): void;
   setOpacity(opacity: number): void;
   updateLabelsForCamera(cameraPos: THREE.Vector3, baseOpacity: number): void;
@@ -360,6 +361,15 @@ export function createSolarSystem(initialDate: Date): SolarSystemHandle {
     },
     setOrbitsVisible(visible: boolean) {
       orbitGroup.visible = visible;
+      iss.setOrbitVisible(visible);
+    },
+    setLabelsVisible(visible: boolean) {
+      iss.setLabelVisible(visible);
+      if (!visible) {
+        for (const entry of planets.values()) {
+          entry.label.visible = false;
+        }
+      }
     },
     updateEphemeris,
     setOpacity(opacity: number) {
