@@ -218,9 +218,11 @@ export function createSolarSystem(initialDate: Date): SolarSystemHandle {
 
   // Planets
   const planets = new Map<string, PlanetEntry>();
-  const sharedSphereGeo = new THREE.SphereGeometry(1, 32, 24);
+  const sharedSphereGeo = new THREE.SphereGeometry(1, 48, 36);
   const orbitGroup = new THREE.Group();
   root.add(orbitGroup);
+
+  let earthCloudsMesh: THREE.Mesh | null = null;
 
   for (const def of PLANETS) {
     const group = new THREE.Group();
@@ -229,11 +231,110 @@ export function createSolarSystem(initialDate: Date): SolarSystemHandle {
       roughness: 0.85,
       metalness: 0.05,
     });
-    const mesh = new THREE.Mesh(sharedSphereGeo, mat);
+    const mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Material> = new THREE.Mesh(
+      sharedSphereGeo,
+      mat,
+    );
     mesh.scale.setScalar(def.orreryRadius);
     group.add(mesh);
 
-    if (def.textureFile) {
+    if (def.id === 'earth') {
+      // Custom GLSL Day/Night + Golden City Lights + Ocean Specular + Relief shader
+      const loadEarthTex = (file: string) => {
+        const t = textureLoader.load(`./assets/textures/${file}`);
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.generateMipmaps = true;
+        t.minFilter = THREE.LinearMipmapLinearFilter;
+        t.magFilter = THREE.LinearFilter;
+        return t;
+      };
+      const dayTex = loadEarthTex('earth.jpg');
+      const nightTex = loadEarthTex('earth_night.jpg');
+      const cloudsTex = loadEarthTex('earth_clouds.jpg');
+
+      const earthMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uDayMap: { value: dayTex },
+          uNightMap: { value: nightTex },
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          varying vec3 vWorldNormal;
+          varying vec3 vWorldPos;
+          void main() {
+            vUv = uv;
+            vec4 worldPos = modelMatrix * vec4(position, 1.0);
+            vWorldPos = worldPos.xyz;
+            vWorldNormal = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * viewMatrix * worldPos;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform sampler2D uDayMap;
+          uniform sampler2D uNightMap;
+
+          varying vec2 vUv;
+          varying vec3 vWorldNormal;
+          varying vec3 vWorldPos;
+
+          void main() {
+            vec3 N = normalize(vWorldNormal);
+            vec3 L = normalize(-vWorldPos); // Sun sits at world origin (0,0,0)
+            vec3 V = normalize(cameraPosition - vWorldPos);
+
+            vec3 dayCol = texture2D(uDayMap, vUv).rgb;
+            vec3 nightCol = texture2D(uNightMap, vUv).rgb;
+
+            // Boost contrast & surface richness so continents & topography pop vividly
+            dayCol = pow(dayCol, vec3(1.18)) * 1.32;
+
+            // Simple luminance-gradient normal perturbation for crisp 3D land relief
+            float eps = 0.0012;
+            float lumC = dot(texture2D(uDayMap, vUv).rgb, vec3(0.299, 0.587, 0.114));
+            float lumR = dot(texture2D(uDayMap, vUv + vec2(eps, 0.0)).rgb, vec3(0.299, 0.587, 0.114));
+            float lumU = dot(texture2D(uDayMap, vUv + vec2(0.0, eps)).rgb, vec3(0.299, 0.587, 0.114));
+            float relief = clamp((lumC - lumR) * 18.0 + (lumC - lumU) * 18.0, -0.35, 0.35);
+
+            float ndl = dot(N, L);
+            float dayFactor = smoothstep(-0.14, 0.22, ndl);
+            float diffuse = clamp(ndl * 1.15 + relief * 0.45, 0.0, 1.25);
+
+            // Detect oceans (strong blue vs red) for subtle sunlit specular glint
+            float oceanMask = smoothstep(0.04, 0.2, dayCol.b - dayCol.r);
+            vec3 H = normalize(L + V);
+            float spec = pow(max(dot(N, H), 0.0), 38.0) * oceanMask * 0.72 * dayFactor;
+
+            // Soft blue atmospheric limb & warm twilight terminator band
+            float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0);
+            vec3 atmosTint = vec3(0.28, 0.62, 1.0) * fresnel * (0.25 + 0.75 * dayFactor) * 0.65;
+            float twilight = exp(-pow(ndl * 6.5, 2.0)) * 0.32;
+            vec3 twilightCol = vec3(1.0, 0.42, 0.18) * twilight;
+
+            // Golden city lights gleaming across the night side
+            vec3 cityLights = nightCol * vec3(1.35, 1.05, 0.68) * (1.0 - dayFactor) * 1.55;
+
+            vec3 litDay = dayCol * (0.14 + 1.08 * diffuse) + vec3(spec);
+            vec3 color = mix(cityLights + dayCol * 0.04, litDay, dayFactor) + atmosTint + twilightCol;
+
+            gl_FragColor = vec4(color, 1.0);
+          }
+        `,
+      });
+      mesh.material = earthMat;
+
+      // Separate drifting 3D cloud layer just above Earth's surface
+      const cloudsMat = new THREE.MeshStandardMaterial({
+        map: cloudsTex,
+        alphaMap: cloudsTex,
+        transparent: true,
+        opacity: 0.76,
+        depthWrite: false,
+        roughness: 0.9,
+      });
+      earthCloudsMesh = new THREE.Mesh(sharedSphereGeo, cloudsMat);
+      earthCloudsMesh.scale.setScalar(1.028);
+      mesh.add(earthCloudsMesh);
+    } else if (def.textureFile) {
       textureLoader.load(
         `./assets/textures/${def.textureFile}`,
         (tex) => {
@@ -243,16 +344,6 @@ export function createSolarSystem(initialDate: Date): SolarSystemHandle {
           tex.magFilter = THREE.LinearFilter;
           mat.map = tex;
           mat.color.set('#ffffff');
-          if (def.id === 'earth') {
-            // Strongly exaggerated surface relief + vibrant contrast for VR close-ups
-            mat.bumpMap = tex;
-            mat.bumpScale = 0.28;
-            mat.roughness = 0.46;
-            mat.metalness = 0.18;
-            mat.emissiveMap = tex;
-            mat.emissive = new THREE.Color('#3b6aa8');
-            mat.emissiveIntensity = 0.34;
-          }
           mat.needsUpdate = true;
         },
         undefined,
@@ -384,6 +475,10 @@ export function createSolarSystem(initialDate: Date): SolarSystemHandle {
       if (entry.def.id === 'earth') {
         // Real 23h 56m 4s sidereal rotation synced to UTC
         entry.mesh.rotation.y = getEarthRotationRad(date);
+        // Gentle atmospheric cloud drift relative to the ground
+        if (earthCloudsMesh) {
+          earthCloudsMesh.rotation.y = (hoursEpoch / 160.0) * Math.PI * 2;
+        }
       } else {
         entry.mesh.rotation.y = ((hoursEpoch / entry.def.rotationPeriodHours) % 1) * Math.PI * 2;
       }
