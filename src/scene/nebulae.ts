@@ -344,6 +344,26 @@ function createSpiralGalaxyMaterial(def: NebulaDefinition): THREE.ShaderMaterial
   });
 }
 
+let cachedOrbTex: THREE.CanvasTexture | null = null;
+function getSoftOrbTexture(): THREE.CanvasTexture {
+  if (cachedOrbTex) return cachedOrbTex;
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+  grad.addColorStop(0.28, 'rgba(255,255,255,0.75)');
+  grad.addColorStop(0.62, 'rgba(255,255,255,0.22)');
+  grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  cachedOrbTex = new THREE.CanvasTexture(canvas);
+  cachedOrbTex.colorSpace = THREE.SRGBColorSpace;
+  return cachedOrbTex;
+}
+
 function createEmbeddedCluster(count: number, radius: number, tintHex: string, seed: number): THREE.Points {
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
@@ -376,10 +396,11 @@ function createEmbeddedCluster(count: number, radius: number, tintHex: string, s
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 
   const mat = new THREE.PointsMaterial({
-    size: 0.42,
+    size: 0.72,
+    map: getSoftOrbTexture(),
     vertexColors: true,
     transparent: true,
-    opacity: 0.85,
+    opacity: 0.9,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     sizeAttenuation: true,

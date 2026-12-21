@@ -144,11 +144,25 @@ function createAsteroidBelt(): THREE.Points {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  const orbCanvas = document.createElement('canvas');
+  orbCanvas.width = 32;
+  orbCanvas.height = 32;
+  const octx = orbCanvas.getContext('2d')!;
+  const ograd = octx.createRadialGradient(16, 16, 0, 16, 16, 16);
+  ograd.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+  ograd.addColorStop(0.45, 'rgba(255,255,255,0.55)');
+  ograd.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+  octx.fillStyle = ograd;
+  octx.fillRect(0, 0, 32, 32);
+  const orbTex = new THREE.CanvasTexture(orbCanvas);
+
   const mat = new THREE.PointsMaterial({
-    size: 0.08,
+    size: 0.14,
+    map: orbTex,
     vertexColors: true,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.6,
     depthWrite: false,
     sizeAttenuation: true,
   });

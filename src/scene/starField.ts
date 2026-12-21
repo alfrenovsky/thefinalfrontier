@@ -195,7 +195,7 @@ export function createStarField(): StarFieldHandle {
         float skySize = aSize * uPixelRatio * 1.15;
         float spaceSize = aSize * uPixelRatio * clamp(28.0 / sqrt(viewDist), 0.75, 4.2);
 
-        gl_PointSize = clamp(mix(skySize, spaceSize, uBlendInterstellar), 1.0, 42.0);
+        gl_PointSize = clamp(mix(skySize, spaceSize, uBlendInterstellar), 2.2, 48.0);
         gl_Position = projectionMatrix * mvPosition;
 
         vColor = aColor;
@@ -211,12 +211,13 @@ export function createStarField(): StarFieldHandle {
         float r2 = dot(cxy, cxy);
         if (r2 > 1.0) discard;
 
-        // Crisp bright core + smooth Gaussian halo
-        float core = exp(-r2 * 10.0);
-        float halo = exp(-r2 * 2.6) * 0.45;
-        float intensity = clamp(core + halo, 0.0, 1.0);
+        // Soft diffused glowing sphere: luminous core + wide smooth halo + zero hard edge
+        float edge = 1.0 - smoothstep(0.35, 1.0, r2);
+        float core = exp(-r2 * 6.5);
+        float halo = exp(-r2 * 2.1) * 0.62;
+        float intensity = clamp((core + halo) * edge, 0.0, 1.0);
 
-        vec3 col = mix(vColor, vec3(1.0), core * 0.55);
+        vec3 col = mix(vColor, vec3(1.0), core * 0.65);
         gl_FragColor = vec4(col * intensity, intensity * vAlpha);
       }
     `,
