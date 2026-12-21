@@ -3,12 +3,16 @@ import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 
 export interface XRControlsHandle {
   rig: THREE.Group;
+  controllers: THREE.Object3D[];
   button: HTMLElement;
   isPresenting: () => boolean;
   update: (dt: number, speedMultiplier: number) => void;
+  pollMenuButton: () => void;
   setRigPosition: (x: number, y: number, z: number) => void;
   faceTargetXZ: (from: THREE.Vector3, target: THREE.Vector3) => void;
   onSessionChange: (cb: { onStart?: () => void; onEnd?: () => void }) => void;
+  onSelect: (cb: (controller: THREE.Object3D) => void) => void;
+  onToggleMenu: (cb: () => void) => void;
 }
 
 /**
@@ -25,7 +29,8 @@ export function createXRControls(
   scene: THREE.Scene,
 ): XRControlsHandle {
   renderer.xr.enabled = true;
-  renderer.xr.setReferenceSpaceType('local-floor');
+  // Use 'local' (eye-level origin at y=0) so planets & flight sit directly in front of you instead of on the floor
+  renderer.xr.setReferenceSpaceType('local');
 
   const rig = new THREE.Group();
   rig.add(camera);
@@ -55,6 +60,8 @@ export function createXRControls(
   const right = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
   let snapCooldown = 0;
+  let menuBtnHeld = false;
+  let menuToggleCb: (() => void) | null = null;
 
   const isPresenting = () => renderer.xr.isPresenting;
 
@@ -72,6 +79,21 @@ export function createXRControls(
       y = Math.abs(gp.axes[1]) > deadzone ? gp.axes[1] : 0;
     }
     return [x, y];
+  };
+
+  const pollMenuButton = () => {
+    if (!isPresenting()) return;
+    const session = renderer.xr.getSession();
+    if (!session) return;
+    const anyMenuPressed = Array.from(session.inputSources).some((s) =>
+      Boolean(s.gamepad?.buttons[4]?.pressed || s.gamepad?.buttons[5]?.pressed),
+    );
+    if (anyMenuPressed && !menuBtnHeld) {
+      menuBtnHeld = true;
+      menuToggleCb?.();
+    } else if (!anyMenuPressed) {
+      menuBtnHeld = false;
+    }
   };
 
   const update = (dt: number, speedMultiplier: number) => {
@@ -124,9 +146,11 @@ export function createXRControls(
 
   return {
     rig,
+    controllers: [controller0, controller1],
     button,
     isPresenting,
     update,
+    pollMenuButton,
     setRigPosition(x: number, y: number, z: number) {
       rig.position.set(x, y, z);
     },
@@ -140,6 +164,13 @@ export function createXRControls(
     onSessionChange({ onStart, onEnd }) {
       if (onStart) renderer.xr.addEventListener('sessionstart', onStart);
       if (onEnd) renderer.xr.addEventListener('sessionend', onEnd);
+    },
+    onSelect(cb) {
+      controller0.addEventListener('selectstart', () => cb(controller0));
+      controller1.addEventListener('selectstart', () => cb(controller1));
+    },
+    onToggleMenu(cb) {
+      menuToggleCb = cb;
     },
   };
 }

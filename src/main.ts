@@ -17,6 +17,7 @@ import { applyOnshapeMouse } from './controls/onshapeControls';
 import { MeditationFlight } from './controls/meditationFlight';
 import { AmbientAudio } from './audio/ambientAudio';
 import { createHud } from './ui/hud';
+import { createVrMenu } from './ui/vrMenu';
 
 const app = document.getElementById('app')!;
 
@@ -48,9 +49,104 @@ app.appendChild(xr.button);
 const flight = new MeditationFlight();
 const ambientAudio = new AmbientAudio();
 let needsXRFlightAlign = false;
+let userOrbitsVisible = true;
+
+const startFlightMode = () => {
+  followMovingTarget = false;
+  if (trueScaleEnabled) {
+    trueScaleEnabled = false;
+    solarSystem.setTrueScale(false);
+  }
+  solarSystem.setOrbitsVisible(false);
+  solarSystem.setLabelsVisible(false);
+  starLabelGroup.visible = false;
+  const worldCam = new THREE.Vector3();
+  camera.getWorldPosition(worldCam);
+  const chapter = flight.start(worldCam, controls.target);
+  ambientAudio.start();
+  ambientAudio.playChime(0);
+  hud.setAudioState(true);
+  hud.setFlightActive(true, chapter);
+  syncVrMenu();
+};
+
+const stopFlightMode = () => {
+  flight.stop();
+  ambientAudio.setEnabled(false);
+  hud.setFlightActive(false);
+  solarSystem.setOrbitsVisible(userOrbitsVisible);
+  solarSystem.setLabelsVisible(true);
+  if (!xr.isPresenting()) {
+    xr.setRigPosition(0, 0, 0);
+    controls.update();
+  }
+  syncVrMenu();
+};
+
+const vrMenu = createVrMenu({
+  onToggleFlight: () => {
+    if (flight.active) {
+      stopFlightMode();
+    } else {
+      startFlightMode();
+    }
+  },
+  onTogglePause: () => {
+    if (!flight.active) return;
+    flight.togglePause();
+    syncVrMenu();
+  },
+  onNextChapter: () => {
+    if (!flight.active) startFlightMode();
+    const chapter = flight.nextChapter();
+    ambientAudio.playChime(flight.getChapterIndex());
+    hud.showChapterWhisper(chapter);
+    syncVrMenu();
+  },
+  onToggleAudio: () => {
+    const next = !ambientAudio.isEnabled();
+    if (next) {
+      ambientAudio.start();
+    } else {
+      ambientAudio.setEnabled(false);
+    }
+    hud.setAudioState(next);
+    syncVrMenu();
+  },
+  onToggleOrbits: () => {
+    userOrbitsVisible = !userOrbitsVisible;
+    if (!flight.active) {
+      solarSystem.setOrbitsVisible(userOrbitsVisible);
+    }
+    syncVrMenu();
+  },
+});
+xr.rig.add(vrMenu.group);
+
+const syncVrMenu = () => {
+  vrMenu.syncState({
+    flightActive: flight.active,
+    flightPaused: flight.paused,
+    audioEnabled: ambientAudio.isEnabled(),
+    orbitsVisible: userOrbitsVisible,
+  });
+};
+
+xr.onSelect((controller) => {
+  vrMenu.handleSelect(controller);
+});
+
+xr.onToggleMenu(() => {
+  if (xr.isPresenting()) {
+    vrMenu.setVisible(!vrMenu.isVisible());
+    syncVrMenu();
+  }
+});
 
 xr.onSessionChange({
   onStart: () => {
+    vrMenu.setVisible(true);
+    syncVrMenu();
     // Carry desktop camera position (or active flight position) straight into VR
     if (flight.active) {
       needsXRFlightAlign = true;
@@ -60,6 +156,7 @@ xr.onSessionChange({
     }
   },
   onEnd: () => {
+    vrMenu.setVisible(false);
     // Restore desktop invariant: xr.rig MUST be at (0,0,0) when not presenting
     const exitWorldPos = new THREE.Vector3();
     camera.getWorldPosition(exitWorldPos);
@@ -110,7 +207,6 @@ starField.ready.then(() => {
 
 let simDate = new Date();
 let daysPerSec = 1 / 86400; // real-time default
-let userOrbitsVisible = true;
 
 const solarSystem = createSolarSystem(simDate);
 scene.add(solarSystem.root);
@@ -291,35 +387,8 @@ const hud = createHud(app, {
     simDate = new Date();
     solarSystem.updateEphemeris(simDate);
   },
-  onStartFlight: () => {
-    followMovingTarget = false;
-    if (trueScaleEnabled) {
-      trueScaleEnabled = false;
-      solarSystem.setTrueScale(false);
-    }
-    // Clean cinematic flight: hide all orbits and labels while flying
-    solarSystem.setOrbitsVisible(false);
-    solarSystem.setLabelsVisible(false);
-    starLabelGroup.visible = false;
-    const worldCam = new THREE.Vector3();
-    camera.getWorldPosition(worldCam);
-    const chapter = flight.start(worldCam, controls.target);
-    ambientAudio.start();
-    ambientAudio.playChime(0);
-    hud.setAudioState(true);
-    hud.setFlightActive(true, chapter);
-  },
-  onStopFlight: () => {
-    flight.stop();
-    ambientAudio.setEnabled(false);
-    hud.setFlightActive(false);
-    solarSystem.setOrbitsVisible(userOrbitsVisible);
-    solarSystem.setLabelsVisible(true);
-    if (!xr.isPresenting()) {
-      xr.setRigPosition(0, 0, 0);
-      controls.update();
-    }
-  },
+  onStartFlight: startFlightMode,
+  onStopFlight: stopFlightMode,
   onTogglePauseFlight: () => flight.togglePause(),
   onNextChapter: () => {
     const chapter = flight.nextChapter();
@@ -356,6 +425,10 @@ const animate = () => {
 
   // Guided Meditation Flight drives the camera (desktop) or xr.rig (VR headset keeps full 360° look)
   const sample = flight.update(dt, solarSystem, nebulae);
+  if (xr.isPresenting()) {
+    xr.pollMenuButton();
+    vrMenu.updateHover(xr.controllers);
+  }
   if (sample) {
     scaleManager.setMode(sample.mode);
     if (sample.chapterChanged) {
