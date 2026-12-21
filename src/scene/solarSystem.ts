@@ -244,14 +244,14 @@ export function createSolarSystem(initialDate: Date): SolarSystemHandle {
           mat.map = tex;
           mat.color.set('#ffffff');
           if (def.id === 'earth') {
-            // Exaggerated surface relief + slight vibrancy so continents & mountains pop in VR
+            // Strongly exaggerated surface relief + vibrant contrast for VR close-ups
             mat.bumpMap = tex;
-            mat.bumpScale = 0.085;
-            mat.roughness = 0.58;
-            mat.metalness = 0.12;
+            mat.bumpScale = 0.28;
+            mat.roughness = 0.46;
+            mat.metalness = 0.18;
             mat.emissiveMap = tex;
-            mat.emissive = new THREE.Color('#284b7a');
-            mat.emissiveIntensity = 0.28;
+            mat.emissive = new THREE.Color('#3b6aa8');
+            mat.emissiveIntensity = 0.34;
           }
           mat.needsUpdate = true;
         },
