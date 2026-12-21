@@ -47,6 +47,30 @@ app.appendChild(xr.button);
 
 const flight = new MeditationFlight();
 const ambientAudio = new AmbientAudio();
+let needsXRFlightAlign = false;
+
+xr.onSessionChange({
+  onStart: () => {
+    // Carry desktop camera position (or active flight position) straight into VR
+    if (flight.active) {
+      needsXRFlightAlign = true;
+    } else {
+      xr.setRigPosition(camera.position.x, camera.position.y, camera.position.z);
+      xr.faceTargetXZ(camera.position, controls.target);
+    }
+  },
+  onEnd: () => {
+    // Restore desktop invariant: xr.rig MUST be at (0,0,0) when not presenting
+    const exitWorldPos = new THREE.Vector3();
+    camera.getWorldPosition(exitWorldPos);
+    xr.setRigPosition(0, 0, 0);
+    xr.rig.rotation.set(0, 0, 0);
+    if (!flight.active) {
+      camera.position.copy(exitWorldPos);
+      controls.update();
+    }
+  },
+});
 
 // World layers
 const milkyWay = createMilkyWayBackdrop();
@@ -340,6 +364,10 @@ const animate = () => {
     }
     if (xr.isPresenting()) {
       xr.setRigPosition(sample.position.x, sample.position.y, sample.position.z);
+      if (needsXRFlightAlign) {
+        xr.faceTargetXZ(sample.position, sample.lookAt);
+        needsXRFlightAlign = false;
+      }
     } else {
       xr.setRigPosition(0, 0, 0);
       camera.position.copy(sample.position);
@@ -356,7 +384,11 @@ const animate = () => {
     }
 
     if (xr.isPresenting()) {
-      const xrSpeed = scaleManager.mode === 'solar' ? 8.0 : 22.0;
+      const distHint = xr.rig.position.distanceTo(controls.target);
+      const xrSpeed =
+        scaleManager.mode === 'interstellar'
+          ? 24.0
+          : Math.max(0.25, Math.min(18.0, distHint * 1.4));
       xr.update(dt, xrSpeed);
     } else {
       controls.update();

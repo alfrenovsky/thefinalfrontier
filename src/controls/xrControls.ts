@@ -7,13 +7,17 @@ export interface XRControlsHandle {
   isPresenting: () => boolean;
   update: (dt: number, speedMultiplier: number) => void;
   setRigPosition: (x: number, y: number, z: number) => void;
+  faceTargetXZ: (from: THREE.Vector3, target: THREE.Vector3) => void;
+  onSessionChange: (cb: { onStart?: () => void; onEnd?: () => void }) => void;
 }
 
 /**
  * Configures Meta Quest 2 WebXR (`local-floor` reference space) with:
- * - Left thumbstick: 6-DoF movement along controller/head direction
+ * - Left thumbstick: 6-DoF movement along head gaze direction (forward/back + strafe)
  * - Right thumbstick: snap-turn yaw (comfort default) + vertical climb/descend
- * - Simple laser pointer rays for orientation in space
+ *   (if only one controller is connected, its stick drives forward/back + snap-turn)
+ * - Grip / Squeeze button: 3× speed boost
+ * - Subtle laser pointer rays for spatial grounding
  */
 export function createXRControls(
   renderer: THREE.WebGLRenderer,
@@ -54,6 +58,22 @@ export function createXRControls(
 
   const isPresenting = () => renderer.xr.isPresenting;
 
+  const readStickAxes = (gp: Gamepad): [number, number] => {
+    const deadzone = 0.14;
+    // Quest Touch controllers typically report thumbstick on axes [2, 3], fallback to [0, 1]
+    let x = 0;
+    let y = 0;
+    if (gp.axes.length >= 4) {
+      x = Math.abs(gp.axes[2]) > deadzone ? gp.axes[2] : 0;
+      y = Math.abs(gp.axes[3]) > deadzone ? gp.axes[3] : 0;
+    }
+    if (x === 0 && y === 0 && gp.axes.length >= 2) {
+      x = Math.abs(gp.axes[0]) > deadzone ? gp.axes[0] : 0;
+      y = Math.abs(gp.axes[1]) > deadzone ? gp.axes[1] : 0;
+    }
+    return [x, y];
+  };
+
   const update = (dt: number, speedMultiplier: number) => {
     if (!isPresenting()) return;
     const session = renderer.xr.getSession();
@@ -61,21 +81,33 @@ export function createXRControls(
 
     snapCooldown = Math.max(0, snapCooldown - dt);
 
-    for (const source of session.inputSources) {
-      const gp = source.gamepad;
-      if (!gp || gp.axes.length < 4) continue;
-      // Quest Touch axes: [2] = X, [3] = Y
-      const axisX = Math.abs(gp.axes[2]) > 0.14 ? gp.axes[2] : 0;
-      const axisY = Math.abs(gp.axes[3]) > 0.14 ? gp.axes[3] : 0;
+    const sources = Array.from(session.inputSources).filter((s) => Boolean(s.gamepad));
+    const singleController = sources.length === 1;
 
-      if (source.handedness === 'left') {
+    // Hold either grip/squeeze button for smooth 3× boost
+    const boosting = sources.some((s) => Boolean(s.gamepad?.buttons[1]?.pressed));
+    const moveSpeed = speedMultiplier * (boosting ? 3.0 : 1.0) * dt;
+
+    for (const source of sources) {
+      const gp = source.gamepad;
+      if (!gp) continue;
+      const [axisX, axisY] = readStickAxes(gp);
+      if (axisX === 0 && axisY === 0) continue;
+
+      if (source.handedness === 'left' || singleController) {
         camera.getWorldDirection(forward);
         forward.normalize();
         right.crossVectors(forward, up).normalize();
 
-        const moveSpeed = speedMultiplier * dt;
         rig.position.addScaledVector(forward, -axisY * moveSpeed);
-        rig.position.addScaledVector(right, axisX * moveSpeed);
+        if (singleController) {
+          if (Math.abs(axisX) > 0.65 && snapCooldown <= 0) {
+            rig.rotation.y -= Math.sign(axisX) * (Math.PI / 6);
+            snapCooldown = 0.28;
+          }
+        } else {
+          rig.position.addScaledVector(right, axisX * moveSpeed);
+        }
       } else if (source.handedness === 'right') {
         // Snap-turn comfort rotation
         if (Math.abs(axisX) > 0.65 && snapCooldown <= 0) {
@@ -84,7 +116,7 @@ export function createXRControls(
         }
         // Vertical lift/drop
         if (axisY !== 0) {
-          rig.position.y -= axisY * speedMultiplier * 0.7 * dt;
+          rig.position.y -= axisY * moveSpeed * 0.7;
         }
       }
     }
@@ -97,6 +129,17 @@ export function createXRControls(
     update,
     setRigPosition(x: number, y: number, z: number) {
       rig.position.set(x, y, z);
+    },
+    faceTargetXZ(from: THREE.Vector3, target: THREE.Vector3) {
+      const dx = target.x - from.x;
+      const dz = target.z - from.z;
+      if (dx * dx + dz * dz < 1e-6) return;
+      // Three.js cameras look down local -Z
+      rig.rotation.set(0, Math.atan2(-dx, -dz), 0);
+    },
+    onSessionChange({ onStart, onEnd }) {
+      if (onStart) renderer.xr.addEventListener('sessionstart', onStart);
+      if (onEnd) renderer.xr.addEventListener('sessionend', onEnd);
     },
   };
 }
