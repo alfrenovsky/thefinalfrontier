@@ -17,7 +17,6 @@ import { applyOnshapeMouse } from './controls/onshapeControls';
 import { MeditationFlight } from './controls/meditationFlight';
 import { AmbientAudio } from './audio/ambientAudio';
 import { createHud } from './ui/hud';
-import { createVrMenu } from './ui/vrMenu';
 
 const app = document.getElementById('app')!;
 
@@ -67,7 +66,6 @@ const startFlightMode = () => {
   ambientAudio.playChime(0);
   hud.setAudioState(true);
   hud.setFlightActive(true, chapter);
-  syncVrMenu();
 };
 
 const stopFlightMode = () => {
@@ -78,75 +76,25 @@ const stopFlightMode = () => {
   solarSystem.setLabelsVisible(true);
   if (!xr.isPresenting()) {
     xr.setRigPosition(0, 0, 0);
+    xr.rig.rotation.set(0, 0, 0);
     controls.update();
   }
-  syncVrMenu();
 };
 
-const vrMenu = createVrMenu({
-  onToggleFlight: () => {
-    if (flight.active) {
-      stopFlightMode();
-    } else {
-      startFlightMode();
-    }
-  },
-  onTogglePause: () => {
-    if (!flight.active) return;
-    flight.togglePause();
-    syncVrMenu();
-  },
-  onNextChapter: () => {
-    if (!flight.active) startFlightMode();
+// In VR: pure unobstructed sky — index trigger starts flight or advances to next chapter
+xr.onSelect(() => {
+  if (!xr.isPresenting()) return;
+  if (!flight.active) {
+    startFlightMode();
+  } else {
     const chapter = flight.nextChapter();
     ambientAudio.playChime(flight.getChapterIndex());
     hud.showChapterWhisper(chapter);
-    syncVrMenu();
-  },
-  onToggleAudio: () => {
-    const next = !ambientAudio.isEnabled();
-    if (next) {
-      ambientAudio.start();
-    } else {
-      ambientAudio.setEnabled(false);
-    }
-    hud.setAudioState(next);
-    syncVrMenu();
-  },
-  onToggleOrbits: () => {
-    userOrbitsVisible = !userOrbitsVisible;
-    if (!flight.active) {
-      solarSystem.setOrbitsVisible(userOrbitsVisible);
-    }
-    syncVrMenu();
-  },
-});
-xr.rig.add(vrMenu.group);
-
-const syncVrMenu = () => {
-  vrMenu.syncState({
-    flightActive: flight.active,
-    flightPaused: flight.paused,
-    audioEnabled: ambientAudio.isEnabled(),
-    orbitsVisible: userOrbitsVisible,
-  });
-};
-
-xr.onSelect((controller) => {
-  vrMenu.handleSelect(controller);
-});
-
-xr.onToggleMenu(() => {
-  if (xr.isPresenting()) {
-    vrMenu.setVisible(!vrMenu.isVisible());
-    syncVrMenu();
   }
 });
 
 xr.onSessionChange({
   onStart: () => {
-    vrMenu.setVisible(true);
-    syncVrMenu();
     // Carry desktop camera position (or active flight position) straight into VR
     if (flight.active) {
       needsXRFlightAlign = true;
@@ -156,7 +104,6 @@ xr.onSessionChange({
     }
   },
   onEnd: () => {
-    vrMenu.setVisible(false);
     // Restore desktop invariant: xr.rig MUST be at (0,0,0) when not presenting
     const exitWorldPos = new THREE.Vector3();
     camera.getWorldPosition(exitWorldPos);
@@ -423,27 +370,33 @@ const animate = () => {
     solarSystem.updateEphemeris(simDate);
   }
 
-  // Guided Meditation Flight drives the camera (desktop) or xr.rig (VR headset keeps full 360° look)
+  // Guided Flight drives the camera (desktop) or xr.rig (VR headset keeps full 360° look)
   const sample = flight.update(dt, solarSystem, nebulae);
-  if (xr.isPresenting()) {
-    xr.pollMenuButton();
-    vrMenu.updateHover(xr.controllers);
-  }
   if (sample) {
     scaleManager.setMode(sample.mode);
     if (sample.chapterChanged) {
       ambientAudio.playChime(sample.chapterIndex);
       hud.showChapterWhisper(sample.chapter);
     }
+    const flightSpinRadPerSec = (Math.PI * 2) / 10; // 1 full horizontal turn every 10 seconds
     if (xr.isPresenting()) {
       xr.setRigPosition(sample.position.x, sample.position.y, sample.position.z);
       if (needsXRFlightAlign) {
         xr.faceTargetXZ(sample.position, sample.lookAt);
         needsXRFlightAlign = false;
       }
+      if (!flight.paused) {
+        xr.rig.rotation.y += flightSpinRadPerSec * dt;
+      }
     } else {
       xr.setRigPosition(0, 0, 0);
-      camera.position.copy(sample.position);
+      if (!flight.paused) {
+        const horiz = sample.position.clone().sub(sample.lookAt);
+        horiz.applyAxisAngle(new THREE.Vector3(0, 1, 0), flightSpinRadPerSec * clock.elapsedTime * 0.2);
+        camera.position.copy(sample.lookAt).add(horiz);
+      } else {
+        camera.position.copy(sample.position);
+      }
       controls.target.copy(sample.lookAt);
       camera.lookAt(sample.lookAt);
     }
