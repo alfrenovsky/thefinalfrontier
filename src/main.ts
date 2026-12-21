@@ -48,7 +48,13 @@ app.appendChild(xr.button);
 const flight = new MeditationFlight();
 const ambientAudio = new AmbientAudio();
 let needsXRFlightAlign = false;
+let vrRollAngle = 0;
 let userOrbitsVisible = true;
+const xrToTarget = new THREE.Vector3();
+const xrBaseQuat = new THREE.Quaternion();
+const xrRollQuat = new THREE.Quaternion();
+const xrUp = new THREE.Vector3(0, 1, 0);
+const xrLookMatrix = new THREE.Matrix4();
 
 const startFlightMode = () => {
   followMovingTarget = false;
@@ -62,6 +68,8 @@ const startFlightMode = () => {
   const worldCam = new THREE.Vector3();
   camera.getWorldPosition(worldCam);
   const chapter = flight.start(worldCam, controls.target);
+  vrRollAngle = 0;
+  needsXRFlightAlign = xr.isPresenting();
   ambientAudio.start();
   ambientAudio.playChime(0);
   hud.setAudioState(true);
@@ -381,14 +389,19 @@ const animate = () => {
     const horizonRollRadPerSec = (Math.PI * 2) / 20; // 1 full horizon roll every 20 seconds
     if (xr.isPresenting()) {
       xr.setRigPosition(sample.position.x, sample.position.y, sample.position.z);
-      if (needsXRFlightAlign) {
-        xr.faceTargetXZ(sample.position, sample.lookAt);
+      if (sample.chapterChanged || needsXRFlightAlign) {
         needsXRFlightAlign = false;
       }
       if (!flight.paused) {
-        const viewForward = new THREE.Vector3();
-        camera.getWorldDirection(viewForward);
-        xr.rig.rotateOnWorldAxis(viewForward.normalize(), horizonRollRadPerSec * dt);
+        vrRollAngle += horizonRollRadPerSec * dt;
+      }
+      // Lock the exact line from eyes -> target (Earth/planet/nebula) and roll purely around it
+      xrToTarget.subVectors(sample.lookAt, sample.position);
+      if (xrToTarget.lengthSq() > 1e-8) {
+        xrLookMatrix.lookAt(sample.position, sample.lookAt, xrUp);
+        xrBaseQuat.setFromRotationMatrix(xrLookMatrix);
+        xrRollQuat.setFromAxisAngle(xrToTarget.normalize(), vrRollAngle);
+        xr.rig.quaternion.copy(xrRollQuat).multiply(xrBaseQuat);
       }
     } else {
       xr.setRigPosition(0, 0, 0);
