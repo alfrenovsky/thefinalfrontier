@@ -328,6 +328,8 @@ function createRingedJewelWorld(
 ): THREE.Group {
   const g = new THREE.Group();
   const bodyGeo = new THREE.SphereGeometry(radius, 48, 36);
+  // Subtle Saturn-like oblateness so the silhouette feels natural instead of a sterile sphere
+  bodyGeo.scale(1.03, 0.93, 1.03);
   const bodyMat = new THREE.ShaderMaterial({
     uniforms: {
       uTime: { value: 0 },
@@ -392,8 +394,17 @@ function createRingedJewelWorld(
         base = mix(base, slate, smoothstep(0.55, 0.92, abs(vObjPos.y)) * 0.38);
         base = mix(base, vec3(0.90, 0.86, 0.78), storm * 0.22);
 
+        // Seamless 3D FBM bump-normal perturbation for tactile cloud ridges & storm relief
+        float eps = 0.045;
+        float hC = warpA + warpB * 0.65;
+        float hX = fbm(p + vec3(t + eps, 0.0, -t)) + fbm((p + vec3(eps, 0.0, 0.0)) * 1.4 + vec3(-t * 0.7, warpA * 1.3, 2.1)) * 0.65;
+        float hY = fbm(p + vec3(t, eps, -t)) + fbm((p + vec3(0.0, eps, 0.0)) * 1.4 + vec3(-t * 0.7, warpA * 1.3, 2.1)) * 0.65;
+        float hZ = fbm(p + vec3(t, 0.0, -t + eps)) + fbm((p + vec3(0.0, 0.0, eps)) * 1.4 + vec3(-t * 0.7, warpA * 1.3, 2.1)) * 0.65;
+        vec3 bumpGrad = vec3(hX - hC, hY - hC, hZ - hC) * 4.2;
+        vec3 bumpedN = normalize(vNormal - bumpGrad);
+
         vec3 L = normalize(vec3(0.65, 0.35, 0.7));
-        float lit = 0.22 + 0.92 * max(dot(vNormal, L), 0.0);
+        float lit = 0.20 + 0.96 * max(dot(bumpedN, L), 0.0);
         gl_FragColor = vec4(base * lit, 1.0);
       }
     `,
@@ -539,9 +550,16 @@ function createOceanTwinWorld(
       varying vec3 vObjPos;
       varying vec3 vNormal;
       void main() {
-        vObjPos = normalize(position);
+        vec3 dir = normalize(position);
+        // Subtle organic radial bumps so the outer silhouette isn't a sterile math sphere
+        float disp =
+          sin(dir.x * 5.0 + dir.y * 4.0) * 0.016 +
+          cos(dir.y * 6.0 - dir.z * 5.0) * 0.012 +
+          sin(dir.z * 7.0 + dir.x * 3.0) * 0.009;
+        vec3 displaced = position * (1.0 + disp);
+        vObjPos = dir;
         vNormal = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
@@ -590,8 +608,17 @@ function createOceanTwinWorld(
         vec3 ocean = mix(deep, midBlue, smoothstep(0.28, 0.78, depthNoise + (q - 0.5) * 0.35));
         vec3 base = mix(ocean, cloudCol, clouds * 0.62);
 
+        // Strong seamless 3D FBM bump-normal relief so clouds & ocean swells catch sunlight
+        float eps = 0.05;
+        float hC = depthNoise * 0.6 + clouds * 1.1;
+        float hX = fbm(p + vec3(eps, t * 0.4, 0.0)) * 0.6 + smoothstep(0.50, 0.80, fbm((p + vec3(eps, 0.0, 0.0)) * 1.8 + vec3(-t * 0.9, q * 1.6, 1.3))) * 1.1;
+        float hY = fbm(p + vec3(0.0, t * 0.4 + eps, 0.0)) * 0.6 + smoothstep(0.50, 0.80, fbm((p + vec3(0.0, eps, 0.0)) * 1.8 + vec3(-t * 0.9, q * 1.6, 1.3))) * 1.1;
+        float hZ = fbm(p + vec3(0.0, t * 0.4, eps)) * 0.6 + smoothstep(0.50, 0.80, fbm((p + vec3(0.0, 0.0, eps)) * 1.8 + vec3(-t * 0.9, q * 1.6, 1.3))) * 1.1;
+        vec3 bumpGrad = vec3(hX - hC, hY - hC, hZ - hC) * 4.8;
+        vec3 bumpedN = normalize(vNormal - bumpGrad);
+
         vec3 L = normalize(vec3(-0.7, 0.3, 0.65));
-        float lit = 0.24 + 0.92 * max(dot(vNormal, L), 0.0);
+        float lit = 0.22 + 0.98 * max(dot(bumpedN, L), 0.0);
         gl_FragColor = vec4(base * lit, 1.0);
       }
     `,
