@@ -99,6 +99,18 @@ export class CosmicDriftFlight {
   private computeOrbitPoint(stop: CosmicStop, t: number, outPos: THREE.Vector3): void {
     const angle = t * Math.PI * 2 * stop.orbitTurns;
     const baseDist = stop.radius * stop.orbitDistMult;
+    if (stop.id === 'jewel_giant') {
+      // Swoop gracefully down THROUGH the 3D rock & ice ring plane (1.38–2.48 R) and back out above
+      const ringDive = Math.sin(t * Math.PI * 2); // dips into the ring band mid-orbit
+      const dist = stop.radius * (2.65 - Math.max(0, ringDive) * 0.72); // glides down to ~1.93 R inside the ring gap
+      const tiltElev = Math.cos(t * Math.PI * 2) * (stop.radius * 0.62);
+      outPos.set(
+        stop.position.x + Math.cos(angle) * dist,
+        stop.position.y + tiltElev,
+        stop.position.z + Math.sin(angle) * dist,
+      );
+      return;
+    }
     const breathDist = baseDist * (1.0 + Math.sin(t * Math.PI * 2) * 0.1);
     const elev = Math.sin(t * Math.PI * 2) * (stop.radius * 0.24);
     outPos.set(
