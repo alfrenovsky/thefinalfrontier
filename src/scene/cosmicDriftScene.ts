@@ -279,7 +279,7 @@ function createSpiralGalaxy(
 }
 
 function createGlowHalo(radius: number, hexColor: string, intensity: number): THREE.Mesh {
-  const geo = new THREE.SphereGeometry(radius * 1.18, 28, 22);
+  const geo = new THREE.SphereGeometry(radius * 1.24, 36, 28);
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -305,8 +305,10 @@ function createGlowHalo(radius: number, hexColor: string, intensity: number): TH
       uniform vec3 uColor;
       uniform float uIntensity;
       void main() {
-        float rim = pow(clamp(0.68 - dot(vNormal, vViewDir), 0.0, 1.0), 2.8);
-        gl_FragColor = vec4(uColor * rim * uIntensity, rim * uIntensity);
+        // On a BackSide sphere, -dot(N, V) is 0.0 at the outer silhouette edge -> zero hard cutoff!
+        float facing = max(0.0, -dot(normalize(vNormal), normalize(vViewDir)));
+        float glow = pow(facing, 4.5) * uIntensity;
+        gl_FragColor = vec4(uColor * glow, glow);
       }
     `,
   });
