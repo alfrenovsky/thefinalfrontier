@@ -104,104 +104,105 @@ function createVelvetSkyDome(): THREE.Mesh {
   return mesh;
 }
 
+function createSoftNebulaPuffTexture(seed: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  let s = Math.floor(seed * 7919) >>> 0;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+
+  // Layer many soft overlapping radial Gaussian blobs to create a fluffy, blurred cloud puff
+  for (let i = 0; i < 24; i++) {
+    const rDist = Math.pow(rand(), 0.75) * size * 0.24;
+    const ang = rand() * Math.PI * 2;
+    const cx = size / 2 + Math.cos(ang) * rDist;
+    const cy = size / 2 + Math.sin(ang) * rDist;
+    const rad = size * (0.16 + rand() * 0.22);
+    const alpha = 0.08 + rand() * 0.1;
+
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    grad.addColorStop(0.0, `rgba(255,255,255,${alpha})`);
+    grad.addColorStop(0.45, `rgba(255,255,255,${alpha * 0.45})`);
+    grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  return tex;
+}
+
 function createNebulaCloud(
   radius: number,
   colorA: string,
   colorB: string,
   colorCore: string,
   seed: number,
-  animatedMats: THREE.ShaderMaterial[],
 ): THREE.Group {
   const group = new THREE.Group();
-  const planeGeo = new THREE.PlaneGeometry(radius * 2, radius * 2);
+  const cA = new THREE.Color(colorA);
+  const cB = new THREE.Color(colorB);
+  const cCore = new THREE.Color(colorCore);
 
-  const orientations: Array<[number, number, number]> = [
-    [0, 0, 0],
-    [0.2, Math.PI / 3, 0.22],
-    [-0.25, -Math.PI / 3, -0.18],
-    [Math.PI / 2.6, 0.4, 0.5],
-  ];
+  // Two distinct fluffy blurred cloud textures for natural organic variety
+  const puffTexA = createSoftNebulaPuffTexture(seed + 1.3);
+  const puffTexB = createSoftNebulaPuffTexture(seed + 9.7);
 
-  orientations.forEach(([rx, ry, rz], i) => {
-    const mat = new THREE.ShaderMaterial({
+  let s = Math.floor(seed * 9973) >>> 0;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+
+  // 16 overlapping camera-facing volumetric puffs in a true 3D spherical volume -> zero flat edges from any angle!
+  const puffCount = 16;
+  for (let i = 0; i < puffCount; i++) {
+    const isCore = i < 4;
+    const dist = isCore
+      ? Math.pow(rand(), 1.2) * radius * 0.28
+      : radius * (0.24 + Math.pow(rand(), 0.75) * 0.62);
+    const u = rand() * 2 - 1;
+    const theta = rand() * Math.PI * 2;
+    const sr = Math.sqrt(1 - u * u);
+
+    const tint = isCore
+      ? cCore.clone().lerp(cA, 0.25 + rand() * 0.25)
+      : cA.clone().lerp(cB, rand());
+
+    const mat = new THREE.SpriteMaterial({
+      map: i % 2 === 0 ? puffTexA : puffTexB,
+      color: tint,
       transparent: true,
-      depthWrite: false,
+      opacity: isCore ? 0.34 : 0.24 + rand() * 0.14,
       blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      uniforms: {
-        uColorA: { value: new THREE.Color(colorA) },
-        uColorB: { value: new THREE.Color(colorB) },
-        uColorCore: { value: new THREE.Color(colorCore) },
-        uSeed: { value: seed + i * 3.7 },
-        uTime: { value: 0 },
-      },
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        varying vec2 vUv;
-        uniform vec3 uColorA;
-        uniform vec3 uColorB;
-        uniform vec3 uColorCore;
-        uniform float uSeed;
-        uniform float uTime;
-
-        float hash(vec2 p) {
-          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-        }
-        float noise(vec2 p) {
-          vec2 i = floor(p);
-          vec2 f = fract(p);
-          f = f * f * (3.0 - 2.0 * f);
-          return mix(
-            mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
-            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
-            f.y
-          );
-        }
-        float fbm(vec2 p) {
-          float v = 0.0;
-          float a = 0.52;
-          mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-          for (int i = 0; i < 5; i++) {
-            v += a * noise(p);
-            p = rot * p * 2.02 + vec2(1.5, 8.7);
-            a *= 0.5;
-          }
-          return v;
-        }
-
-        void main() {
-          vec2 p = vUv * 2.0 - 1.0;
-          float r = length(p);
-          if (r > 1.0) discard;
-
-          vec2 q = vec2(
-            fbm(p * 2.1 + vec2(uSeed, uTime * 0.02)),
-            fbm(p * 2.1 + vec2(uSeed + 4.3, -uTime * 0.015))
-          );
-          float n = fbm(p * 2.5 + 1.45 * q + vec2(uSeed * 0.31, 0.0));
-          float falloff = smoothstep(1.0, 0.06, r);
-          float cloud = pow(max(0.0, n - 0.12), 1.25) * falloff;
-          float core = exp(-r * r * 8.5) * (0.5 + 0.5 * n);
-
-          vec3 col = mix(uColorA, uColorB, smoothstep(0.24, 0.76, q.x));
-          col = mix(col, uColorCore, clamp(core * 1.25, 0.0, 1.0));
-          float alpha = clamp((cloud * 0.8 + core * 0.55) * 0.42, 0.0, 1.0);
-          gl_FragColor = vec4(col * alpha, alpha);
-        }
-      `,
+      depthWrite: false,
     });
-    animatedMats.push(mat);
-    const mesh = new THREE.Mesh(planeGeo, mat);
-    mesh.rotation.set(rx, ry, rz);
-    mesh.renderOrder = -1;
-    group.add(mesh);
-  });
+
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(
+      dist * sr * Math.cos(theta),
+      dist * u * 0.78,
+      dist * sr * Math.sin(theta),
+    );
+    const scale = isCore
+      ? radius * (0.95 + rand() * 0.4)
+      : radius * (0.85 + rand() * 0.85);
+    sprite.scale.set(scale, scale, 1);
+    sprite.material.rotation = rand() * Math.PI * 2;
+    sprite.renderOrder = -1;
+    group.add(sprite);
+  }
 
   return group;
 }
@@ -771,7 +772,7 @@ export function createCosmicDriftScene(): CosmicDriftSceneHandle {
   ];
 
   // Build colorful scenic objects for each stop
-  const azure = createNebulaCloud(28, '#06b6d4', '#6366f1', '#e0f2fe', 1.4, animatedMats);
+  const azure = createNebulaCloud(28, '#06b6d4', '#6366f1', '#e0f2fe', 1.4);
   azure.position.copy(stops[0].position);
   root.add(azure);
 
@@ -779,11 +780,11 @@ export function createCosmicDriftScene(): CosmicDriftSceneHandle {
   jewelWorld.position.copy(stops[1].position);
   root.add(jewelWorld);
 
-  const rose = createNebulaCloud(32, '#ef4444', '#be185d', '#ffe4e6', 6.8, animatedMats);
+  const rose = createNebulaCloud(32, '#ef4444', '#be185d', '#ffe4e6', 6.8);
   rose.position.copy(stops[2].position);
   root.add(rose);
 
-  const amber = createNebulaCloud(30, '#dc2626', '#38bdf8', '#e0f2fe', 12.1, animatedMats);
+  const amber = createNebulaCloud(30, '#dc2626', '#38bdf8', '#e0f2fe', 12.1);
   amber.position.copy(stops[3].position);
   root.add(amber);
 
@@ -795,7 +796,7 @@ export function createCosmicDriftScene(): CosmicDriftSceneHandle {
   oceanTwins.position.copy(stops[5].position);
   root.add(oceanTwins);
 
-  const prism = createNebulaCloud(32, '#38bdf8', '#f472b6', '#fde68a', 19.3, animatedMats);
+  const prism = createNebulaCloud(32, '#38bdf8', '#f472b6', '#fde68a', 19.3);
   prism.position.copy(stops[6].position);
   root.add(prism);
 
@@ -807,6 +808,10 @@ export function createCosmicDriftScene(): CosmicDriftSceneHandle {
       for (const mat of animatedMats) {
         mat.uniforms.uTime.value = elapsedSec;
       }
+      azure.rotation.y = elapsedSec * 0.015;
+      rose.rotation.y = -elapsedSec * 0.012;
+      amber.rotation.y = elapsedSec * 0.014;
+      prism.rotation.y = -elapsedSec * 0.016;
       jewelWorld.rotation.y = elapsedSec * 0.08;
       oceanTwins.rotation.y = elapsedSec * 0.06;
     },
