@@ -23,6 +23,11 @@ app.appendChild(xr.button);
 const cosmic = createCosmicDriftScene();
 scene.add(cosmic.root);
 
+// Soft directional + ambient light so 3D tumbling ring rocks catch sunlight & depth
+const keyLight = new THREE.DirectionalLight('#fff4e0', 1.85);
+keyLight.position.set(160, 90, 140);
+scene.add(keyLight, new THREE.AmbientLight('#8aa0bf', 0.55));
+
 const flight = new CosmicDriftFlight(cosmic.stops);
 const ambientAudio = new AmbientAudio();
 

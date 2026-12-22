@@ -313,7 +313,11 @@ function createGlowHalo(radius: number, hexColor: string, intensity: number): TH
   return new THREE.Mesh(geo, mat);
 }
 
-function createRingedJewelWorld(radius: number, animatedMats: THREE.ShaderMaterial[]): THREE.Group {
+function createRingedJewelWorld(
+  radius: number,
+  orbTex: THREE.CanvasTexture,
+  animatedMats: THREE.ShaderMaterial[],
+): THREE.Group {
   const g = new THREE.Group();
   const bodyGeo = new THREE.SphereGeometry(radius, 48, 36);
   const bodyMat = new THREE.ShaderMaterial({
@@ -372,59 +376,142 @@ function createRingedJewelWorld(radius: number, animatedMats: THREE.ShaderMateri
         float bands = sin((vObjPos.y * 12.0) + (warpA - 0.5) * 3.2 + (warpB - 0.5) * 1.8) * 0.5 + 0.5;
         float storm = smoothstep(0.55, 0.88, warpB);
 
-        vec3 c1 = vec3(0.20, 0.38, 0.84);
-        vec3 c2 = vec3(0.68, 0.34, 0.84);
-        vec3 c3 = vec3(0.96, 0.68, 0.46);
-        vec3 base = mix(mix(c1, c2, bands), c3, smoothstep(0.62, 1.0, bands) * 0.68);
-        base = mix(base, vec3(0.98, 0.88, 0.96), storm * 0.28);
+        vec3 c1 = vec3(0.46, 0.44, 0.40); // muted warm taupe / sandstone
+        vec3 c2 = vec3(0.68, 0.60, 0.48); // desaturated pale ochre
+        vec3 c3 = vec3(0.84, 0.78, 0.68); // soft champagne ivory
+        vec3 slate = vec3(0.42, 0.46, 0.52); // subtle cool slate-blue band
+        vec3 base = mix(mix(c1, c2, bands), c3, smoothstep(0.62, 1.0, bands) * 0.62);
+        base = mix(base, slate, smoothstep(0.55, 0.92, abs(vObjPos.y)) * 0.38);
+        base = mix(base, vec3(0.90, 0.86, 0.78), storm * 0.22);
 
         vec3 L = normalize(vec3(0.65, 0.35, 0.7));
-        float lit = 0.26 + 0.92 * max(dot(vNormal, L), 0.0);
+        float lit = 0.22 + 0.92 * max(dot(vNormal, L), 0.0);
         gl_FragColor = vec4(base * lit, 1.0);
       }
     `,
   });
   animatedMats.push(bodyMat);
   g.add(new THREE.Mesh(bodyGeo, bodyMat));
-  g.add(createGlowHalo(radius, '#a78bfa', 1.1));
+  g.add(createGlowHalo(radius, '#d6c7ae', 0.65));
+
+  // Tilted ring assembly combining subtle dust sheen + 700 3D rocks/ice chunks + 2,200 dust motes
+  const ringPivot = new THREE.Group();
+  ringPivot.rotation.x = Math.PI / 2.25;
+  ringPivot.rotation.y = 0.25;
+  g.add(ringPivot);
 
   const ringCanvas = document.createElement('canvas');
   ringCanvas.width = 256;
   ringCanvas.height = 8;
   const ctx = ringCanvas.getContext('2d')!;
   const grad = ctx.createLinearGradient(0, 0, 256, 0);
-  grad.addColorStop(0.0, 'rgba(147,197,253,0.0)');
-  grad.addColorStop(0.2, 'rgba(167,139,250,0.55)');
-  grad.addColorStop(0.42, 'rgba(244,114,182,0.78)');
-  grad.addColorStop(0.55, 'rgba(103,232,249,0.2)');
-  grad.addColorStop(0.72, 'rgba(125,211,252,0.72)');
-  grad.addColorStop(1.0, 'rgba(125,211,252,0.0)');
+  grad.addColorStop(0.0, 'rgba(180,170,155,0.0)');
+  grad.addColorStop(0.18, 'rgba(205,194,174,0.42)');
+  grad.addColorStop(0.42, 'rgba(224,212,190,0.62)');
+  grad.addColorStop(0.55, 'rgba(60,58,56,0.08)'); // Cassini-style gap
+  grad.addColorStop(0.68, 'rgba(196,186,168,0.52)');
+  grad.addColorStop(1.0, 'rgba(175,168,158,0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 8);
   const ringTex = new THREE.CanvasTexture(ringCanvas);
   ringTex.colorSpace = THREE.SRGBColorSpace;
 
-  const ringGeo = new THREE.RingGeometry(radius * 1.38, radius * 2.45, 72);
+  const ringInner = radius * 1.38;
+  const ringOuter = radius * 2.48;
+  const ringGeo = new THREE.RingGeometry(ringInner, ringOuter, 72);
   const pos = ringGeo.attributes.position;
   const uv = ringGeo.attributes.uv;
   const v = new THREE.Vector3();
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
-    uv.setXY(i, (v.length() - radius * 1.38) / (radius * 1.07), 0.5);
+    uv.setXY(i, (v.length() - ringInner) / (ringOuter - ringInner), 0.5);
   }
-  const ring = new THREE.Mesh(
+  const ringSheen = new THREE.Mesh(
     ringGeo,
     new THREE.MeshBasicMaterial({
       map: ringTex,
       side: THREE.DoubleSide,
       transparent: true,
       depthWrite: false,
-      opacity: 0.9,
+      opacity: 0.28,
     }),
   );
-  ring.rotation.x = Math.PI / 2.25;
-  ring.rotation.y = 0.25;
-  g.add(ring);
+  ringPivot.add(ringSheen);
+
+  // Deterministic PRNG for ring rocks & particles
+  let rs = 928374;
+  const rand = () => {
+    rs = (rs * 1664525 + 1013904223) >>> 0;
+    return rs / 4294967296;
+  };
+  const pickRingRadius = (): number => {
+    // Inner band (1.38–1.92 R) and outer band (2.02–2.48 R) with a clean Cassini gap
+    return rand() < 0.62
+      ? radius * (1.38 + rand() * 0.54)
+      : radius * (2.02 + rand() * 0.46);
+  };
+
+  // 700 low-poly tumbling ice & rock chunks in a single InstancedMesh draw call
+  const rockCount = 700;
+  const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: '#d8d2c6',
+    roughness: 0.88,
+    metalness: 0.06,
+  });
+  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
+  const dummy = new THREE.Object3D();
+  const rockColor = new THREE.Color();
+  for (let i = 0; i < rockCount; i++) {
+    const r = pickRingRadius();
+    const angle = rand() * Math.PI * 2;
+    const zOffset = (rand() - 0.5) * radius * 0.09;
+    dummy.position.set(Math.cos(angle) * r, Math.sin(angle) * r, zOffset);
+    dummy.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
+    const sx = radius * (0.008 + Math.pow(rand(), 2.2) * 0.032);
+    dummy.scale.set(sx, sx * (0.65 + rand() * 0.65), sx * (0.6 + rand() * 0.65));
+    dummy.updateMatrix();
+    rocks.setMatrixAt(i, dummy.matrix);
+
+    // Muted icy gray, pale sandstone, dusty slate shades
+    const shade = 0.52 + rand() * 0.42;
+    rockColor.setRGB(shade * 1.02, shade * 0.98, shade * 0.92);
+    rocks.setColorAt(i, rockColor);
+  }
+  rocks.instanceMatrix.needsUpdate = true;
+  if (rocks.instanceColor) rocks.instanceColor.needsUpdate = true;
+  ringPivot.add(rocks);
+
+  // 2,200 fine diffused icy dust particles scattered through the ring plane
+  const dustCount = 2200;
+  const dPos = new Float32Array(dustCount * 3);
+  const dCol = new Float32Array(dustCount * 3);
+  for (let i = 0; i < dustCount; i++) {
+    const r = pickRingRadius();
+    const angle = rand() * Math.PI * 2;
+    const zOffset = (rand() - 0.5) * radius * 0.14;
+    dPos[i * 3] = Math.cos(angle) * r;
+    dPos[i * 3 + 1] = Math.sin(angle) * r;
+    dPos[i * 3 + 2] = zOffset;
+    const s = 0.55 + rand() * 0.35;
+    dCol[i * 3] = s * 1.02;
+    dCol[i * 3 + 1] = s * 0.98;
+    dCol[i * 3 + 2] = s * 0.94;
+  }
+  const dGeo = new THREE.BufferGeometry();
+  dGeo.setAttribute('position', new THREE.BufferAttribute(dPos, 3));
+  dGeo.setAttribute('color', new THREE.BufferAttribute(dCol, 3));
+  const dMat = new THREE.PointsMaterial({
+    size: 0.48,
+    map: orbTex,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.65,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    sizeAttenuation: true,
+  });
+  ringPivot.add(new THREE.Points(dGeo, dMat));
 
   return g;
 }
@@ -489,21 +576,21 @@ function createOceanTwinWorld(
         float q = fbm(p * 1.5 + vec3(t, depthNoise * 1.4, -t * 0.6));
         float clouds = smoothstep(0.50, 0.80, fbm(p * 1.8 + vec3(-t * 0.9, q * 1.6, 1.3)));
 
-        vec3 deep = vec3(0.04, 0.22, 0.58);
-        vec3 cyan = vec3(0.16, 0.72, 0.92);
-        vec3 cloudCol = vec3(0.92, 0.97, 1.0);
-        vec3 ocean = mix(deep, cyan, smoothstep(0.28, 0.78, depthNoise + (q - 0.5) * 0.35));
-        vec3 base = mix(ocean, cloudCol, clouds * 0.68);
+        vec3 deep = vec3(0.08, 0.16, 0.29); // realistic deep slate-navy ocean
+        vec3 midBlue = vec3(0.22, 0.36, 0.52); // desaturated steel-blue currents
+        vec3 cloudCol = vec3(0.84, 0.86, 0.90); // soft off-white atmospheric clouds
+        vec3 ocean = mix(deep, midBlue, smoothstep(0.28, 0.78, depthNoise + (q - 0.5) * 0.35));
+        vec3 base = mix(ocean, cloudCol, clouds * 0.62);
 
         vec3 L = normalize(vec3(-0.7, 0.3, 0.65));
-        float lit = 0.28 + 0.92 * max(dot(vNormal, L), 0.0);
+        float lit = 0.24 + 0.92 * max(dot(vNormal, L), 0.0);
         gl_FragColor = vec4(base * lit, 1.0);
       }
     `,
   });
   animatedMats.push(mat);
   g.add(new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 36), mat));
-  g.add(createGlowHalo(radius, '#38bdf8', 1.2));
+  g.add(createGlowHalo(radius, '#7ea2c9', 0.72));
 
   // Warm golden twin star pair nearby
   const starA = new THREE.Sprite(
@@ -644,8 +731,8 @@ export function createCosmicDriftScene(): CosmicDriftSceneHandle {
       orbitDistMult: 0.82,
     },
     {
-      id: 'emerald_spiral',
-      title: 'Emerald Spiral',
+      id: 'sapphire_spiral',
+      title: 'Sapphire Spiral',
       subtitle: 'Rotating Star Island',
       position: new THREE.Vector3(-125, 16, 145),
       radius: 34,
@@ -686,19 +773,19 @@ export function createCosmicDriftScene(): CosmicDriftSceneHandle {
   azure.position.copy(stops[0].position);
   root.add(azure);
 
-  const jewelWorld = createRingedJewelWorld(9, animatedMats);
+  const jewelWorld = createRingedJewelWorld(9, orbTex, animatedMats);
   jewelWorld.position.copy(stops[1].position);
   root.add(jewelWorld);
 
-  const rose = createNebulaCloud(32, '#ec4899', '#8b5cf6', '#fdf2f8', 6.8, animatedMats);
+  const rose = createNebulaCloud(32, '#ef4444', '#be185d', '#ffe4e6', 6.8, animatedMats);
   rose.position.copy(stops[2].position);
   root.add(rose);
 
-  const amber = createNebulaCloud(30, '#f59e0b', '#fb7185', '#fef3c7', 12.1, animatedMats);
+  const amber = createNebulaCloud(30, '#dc2626', '#38bdf8', '#e0f2fe', 12.1, animatedMats);
   amber.position.copy(stops[3].position);
   root.add(amber);
 
-  const spiral = createSpiralGalaxy(34, '#34d399', '#38bdf8', '#fef08a', animatedMats);
+  const spiral = createSpiralGalaxy(34, '#3b82f6', '#22d3ee', '#fef3c7', animatedMats);
   spiral.position.copy(stops[4].position);
   root.add(spiral);
 
