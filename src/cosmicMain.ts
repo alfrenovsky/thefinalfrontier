@@ -164,9 +164,9 @@ renderer.setAnimationLoop(() => {
     showWhisper(sample.stop.title, sample.stop.subtitle);
   }
 
-  // Gentle slow horizon roll (1 turn per 28s) keeping the active nebula/world pinned dead-center
+  // Gentle slow horizon roll (1 turn per 60s) keeping the active nebula/world pinned dead-center
   if (!flight.paused) {
-    rollAngle += ((Math.PI * 2) / 28) * dt;
+    rollAngle += ((Math.PI * 2) / 60) * dt;
   }
 
   if (xr.isPresenting()) {

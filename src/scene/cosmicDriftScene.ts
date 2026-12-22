@@ -551,11 +551,11 @@ function createOceanTwinWorld(
       varying vec3 vNormal;
       void main() {
         vec3 dir = normalize(position);
-        // Subtle organic radial bumps so the outer silhouette isn't a sterile math sphere
+        // Organic radial bumps (±6%) so the outer silhouette clearly breaks the sterile sphere
         float disp =
-          sin(dir.x * 5.0 + dir.y * 4.0) * 0.016 +
-          cos(dir.y * 6.0 - dir.z * 5.0) * 0.012 +
-          sin(dir.z * 7.0 + dir.x * 3.0) * 0.009;
+          sin(dir.x * 5.0 + dir.y * 4.0) * 0.026 +
+          cos(dir.y * 6.0 - dir.z * 5.0) * 0.020 +
+          sin(dir.z * 7.0 + dir.x * 3.0) * 0.014;
         vec3 displaced = position * (1.0 + disp);
         vObjPos = dir;
         vNormal = normalize(normalMatrix * normal);
