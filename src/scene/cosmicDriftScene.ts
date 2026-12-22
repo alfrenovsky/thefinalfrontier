@@ -854,11 +854,11 @@ export function createCosmicDriftScene(): CosmicDriftSceneHandle {
   cometHalo.scale.set(3.2, 3.2, 1);
   cometGroup.add(cometHalo);
 
-  // Tapered tail cone stretching along local -Z behind the velocity vector
-  const tailLength = 22;
-  const tailGeo = new THREE.ConeGeometry(1.1, tailLength, 16, 1, true);
-  tailGeo.translate(0, -tailLength / 2, 0); // tip at origin (comet head)
-  tailGeo.rotateX(Math.PI / 2); // point base along -Z
+  // Tapered tail cone: starts at the exact asteroid radius (0.55) at the head and thins to the end
+  const tailLength = 24;
+  const tailGeo = new THREE.CylinderGeometry(0.55, 0.03, tailLength, 16, 1, true);
+  tailGeo.translate(0, -tailLength / 2, 0); // wide top at origin (comet head)
+  tailGeo.rotateX(Math.PI / 2); // thin bottom points backward along -Z
   const tailMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
