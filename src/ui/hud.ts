@@ -69,6 +69,10 @@ export function createHud(container: HTMLElement, callbacks: HudCallbacks): HudH
     </div>
 
     <div class="hud-row">
+      <a href="./cosmic/" class="small" style="display:block;width:100%;text-align:center;color:#e9d5ff;text-decoration:none;padding:6px 8px;border:1px solid rgba(192,132,252,0.4);border-radius:7px;background:rgba(88,28,135,0.28);">✦ Cosmic Drift (/cosmic)</a>
+    </div>
+
+    <div class="hud-row">
       <label for="hud-target">Go To</label>
       <select id="hud-target">
         ${TARGET_OPTIONS.map((t) => `<option value="${t.id}">${t.label}</option>`).join('')}
