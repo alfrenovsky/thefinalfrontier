@@ -313,7 +313,7 @@ function createGlowHalo(radius: number, hexColor: string, intensity: number): TH
   return new THREE.Mesh(geo, mat);
 }
 
-function createRingedJewelWorld(radius: number): THREE.Group {
+function createRingedJewelWorld(radius: number, animatedMats: THREE.ShaderMaterial[]): THREE.Group {
   const g = new THREE.Group();
   const bodyGeo = new THREE.SphereGeometry(radius, 48, 36);
   const bodyMat = new THREE.ShaderMaterial({
@@ -321,30 +321,70 @@ function createRingedJewelWorld(radius: number): THREE.Group {
       uTime: { value: 0 },
     },
     vertexShader: /* glsl */ `
-      varying vec2 vUv;
+      varying vec3 vObjPos;
       varying vec3 vNormal;
       void main() {
-        vUv = uv;
+        // Use 3D object-space direction so there is ZERO UV seam anywhere around the globe
+        vObjPos = normalize(position);
         vNormal = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
-      varying vec2 vUv;
+      uniform float uTime;
+      varying vec3 vObjPos;
       varying vec3 vNormal;
+
+      float hash(vec3 p) {
+        p = fract(p * 0.3183099 + 0.1);
+        p *= 17.0;
+        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+      }
+      float noise(vec3 x) {
+        vec3 i = floor(x);
+        vec3 f = fract(x);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
+              mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+          mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+              mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
+          f.z
+        );
+      }
+      float fbm(vec3 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * noise(p);
+          p *= 2.04;
+          a *= 0.5;
+        }
+        return v;
+      }
+
       void main() {
-        float bands = sin(vUv.y * 28.0 + sin(vUv.x * 12.0) * 0.6) * 0.5 + 0.5;
-        vec3 c1 = vec3(0.22, 0.42, 0.85);
-        vec3 c2 = vec3(0.68, 0.35, 0.82);
-        vec3 c3 = vec3(0.95, 0.68, 0.48);
-        vec3 base = mix(mix(c1, c2, bands), c3, smoothstep(0.65, 1.0, bands) * 0.65);
+        vec3 p = vObjPos * 3.4;
+        float t = uTime * 0.025;
+        // Soft 3D domain-warped atmospheric turbulence (seamless around 360°)
+        float warpA = fbm(p + vec3(t, 0.0, -t));
+        float warpB = fbm(p * 1.4 + vec3(-t * 0.7, warpA * 1.3, 2.1));
+        float bands = sin((vObjPos.y * 12.0) + (warpA - 0.5) * 3.2 + (warpB - 0.5) * 1.8) * 0.5 + 0.5;
+        float storm = smoothstep(0.55, 0.88, warpB);
+
+        vec3 c1 = vec3(0.20, 0.38, 0.84);
+        vec3 c2 = vec3(0.68, 0.34, 0.84);
+        vec3 c3 = vec3(0.96, 0.68, 0.46);
+        vec3 base = mix(mix(c1, c2, bands), c3, smoothstep(0.62, 1.0, bands) * 0.68);
+        base = mix(base, vec3(0.98, 0.88, 0.96), storm * 0.28);
 
         vec3 L = normalize(vec3(0.65, 0.35, 0.7));
-        float lit = 0.25 + 0.95 * max(dot(vNormal, L), 0.0);
+        float lit = 0.26 + 0.92 * max(dot(vNormal, L), 0.0);
         gl_FragColor = vec4(base * lit, 1.0);
       }
     `,
   });
+  animatedMats.push(bodyMat);
   g.add(new THREE.Mesh(bodyGeo, bodyMat));
   g.add(createGlowHalo(radius, '#a78bfa', 1.1));
 
@@ -389,36 +429,80 @@ function createRingedJewelWorld(radius: number): THREE.Group {
   return g;
 }
 
-function createOceanTwinWorld(radius: number, orbTex: THREE.CanvasTexture): THREE.Group {
+function createOceanTwinWorld(
+  radius: number,
+  orbTex: THREE.CanvasTexture,
+  animatedMats: THREE.ShaderMaterial[],
+): THREE.Group {
   const g = new THREE.Group();
-  // Glowing sapphire ocean planet
+  // Glowing sapphire ocean planet with seamless 3D FBM swirling clouds & ocean variation
   const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+    },
     vertexShader: /* glsl */ `
-      varying vec2 vUv;
+      varying vec3 vObjPos;
       varying vec3 vNormal;
       void main() {
-        vUv = uv;
+        vObjPos = normalize(position);
         vNormal = normalize(normalMatrix * normal);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
     fragmentShader: /* glsl */ `
-      varying vec2 vUv;
+      uniform float uTime;
+      varying vec3 vObjPos;
       varying vec3 vNormal;
+
+      float hash(vec3 p) {
+        p = fract(p * 0.3183099 + 0.1);
+        p *= 17.0;
+        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+      }
+      float noise(vec3 x) {
+        vec3 i = floor(x);
+        vec3 f = fract(x);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(mix(hash(i + vec3(0,0,0)), hash(i + vec3(1,0,0)), f.x),
+              mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+          mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x),
+              mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y),
+          f.z
+        );
+      }
+      float fbm(vec3 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * noise(p);
+          p *= 2.06;
+          a *= 0.5;
+        }
+        return v;
+      }
+
       void main() {
-        float swirl = sin(vUv.x * 16.0 + cos(vUv.y * 10.0) * 1.6) * 0.5 + 0.5;
-        vec3 deep = vec3(0.05, 0.25, 0.62);
-        vec3 cyan = vec3(0.18, 0.72, 0.92);
-        vec3 cloud = vec3(0.92, 0.97, 1.0);
-        vec3 base = mix(deep, cyan, swirl * 0.65);
-        base = mix(base, cloud, smoothstep(0.68, 0.95, swirl) * 0.55);
+        float t = uTime * 0.022;
+        vec3 p = vObjPos * 3.1;
+        float depthNoise = fbm(p + vec3(0.0, t * 0.4, 0.0));
+        float q = fbm(p * 1.5 + vec3(t, depthNoise * 1.4, -t * 0.6));
+        float clouds = smoothstep(0.50, 0.80, fbm(p * 1.8 + vec3(-t * 0.9, q * 1.6, 1.3)));
+
+        vec3 deep = vec3(0.04, 0.22, 0.58);
+        vec3 cyan = vec3(0.16, 0.72, 0.92);
+        vec3 cloudCol = vec3(0.92, 0.97, 1.0);
+        vec3 ocean = mix(deep, cyan, smoothstep(0.28, 0.78, depthNoise + (q - 0.5) * 0.35));
+        vec3 base = mix(ocean, cloudCol, clouds * 0.68);
+
         vec3 L = normalize(vec3(-0.7, 0.3, 0.65));
         float lit = 0.28 + 0.92 * max(dot(vNormal, L), 0.0);
         gl_FragColor = vec4(base * lit, 1.0);
       }
     `,
   });
-  g.add(new THREE.Mesh(new THREE.SphereGeometry(radius, 42, 32), mat));
+  animatedMats.push(mat);
+  g.add(new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 36), mat));
   g.add(createGlowHalo(radius, '#38bdf8', 1.2));
 
   // Warm golden twin star pair nearby
@@ -602,7 +686,7 @@ export function createCosmicDriftScene(): CosmicDriftSceneHandle {
   azure.position.copy(stops[0].position);
   root.add(azure);
 
-  const jewelWorld = createRingedJewelWorld(9);
+  const jewelWorld = createRingedJewelWorld(9, animatedMats);
   jewelWorld.position.copy(stops[1].position);
   root.add(jewelWorld);
 
@@ -618,7 +702,7 @@ export function createCosmicDriftScene(): CosmicDriftSceneHandle {
   spiral.position.copy(stops[4].position);
   root.add(spiral);
 
-  const oceanTwins = createOceanTwinWorld(8, orbTex);
+  const oceanTwins = createOceanTwinWorld(8, orbTex, animatedMats);
   oceanTwins.position.copy(stops[5].position);
   root.add(oceanTwins);
 
