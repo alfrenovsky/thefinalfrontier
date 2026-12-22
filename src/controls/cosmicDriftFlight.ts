@@ -10,14 +10,45 @@ export interface CosmicFlightSample {
   stopChanged: boolean;
 }
 
-function easeInOutSine(t: number): number {
-  return -(Math.cos(Math.PI * t) - 1) / 2;
+/** Quintic smootherstep: zero velocity AND zero acceleration at t=0 and t=1 */
+function smootherstep(t: number): number {
+  const x = THREE.MathUtils.clamp(t, 0, 1);
+  return x * x * x * (x * (x * 6 - 15) + 10);
+}
+
+/** Critically-damped spring step for ultra-soft continuous position & direction changes */
+function dampVector(
+  current: THREE.Vector3,
+  target: THREE.Vector3,
+  velocity: THREE.Vector3,
+  stiffness: number,
+  dt: number,
+  maxSpeed?: number,
+): void {
+  const damping = 2 * Math.sqrt(stiffness);
+  const dx = target.x - current.x;
+  const dy = target.y - current.y;
+  const dz = target.z - current.z;
+
+  velocity.x += (dx * stiffness - velocity.x * damping) * dt;
+  velocity.y += (dy * stiffness - velocity.y * damping) * dt;
+  velocity.z += (dz * stiffness - velocity.z * damping) * dt;
+
+  if (maxSpeed !== undefined) {
+    const spdSq = velocity.lengthSq();
+    if (spdSq > maxSpeed * maxSpeed) {
+      velocity.multiplyScalar(maxSpeed / Math.sqrt(spdSq));
+    }
+  }
+
+  current.addScaledVector(velocity, dt);
 }
 
 /**
- * Adaptive two-phase flight engine:
- * - TRANSIT: glides briskly across open space between destinations (Star-Trek warp feel)
- * - ORBIT: eases down smoothly near each nebula or world and completes gentle serene rounds
+ * Adaptive two-phase flight engine with critically-damped velocity smoothing:
+ * - TRANSIT: glides briskly across open space between destinations
+ * - ORBIT: decelerates gently near each nebula or world and completes serene rounds
+ * Zero sudden velocity or direction snaps on phase changes or Next clicks.
  */
 export class CosmicDriftFlight {
   public paused = false;
@@ -29,6 +60,8 @@ export class CosmicDriftFlight {
 
   private readonly smoothPos = new THREE.Vector3();
   private readonly smoothLook = new THREE.Vector3();
+  private readonly posVel = new THREE.Vector3();
+  private readonly lookVel = new THREE.Vector3();
   private readonly desiredPos = new THREE.Vector3();
   private readonly desiredLook = new THREE.Vector3();
   private readonly transitStartPos = new THREE.Vector3();
@@ -66,8 +99,8 @@ export class CosmicDriftFlight {
   private computeOrbitPoint(stop: CosmicStop, t: number, outPos: THREE.Vector3): void {
     const angle = t * Math.PI * 2 * stop.orbitTurns;
     const baseDist = stop.radius * stop.orbitDistMult;
-    const breathDist = baseDist * (1.0 + Math.sin(t * Math.PI * 2) * 0.12);
-    const elev = Math.sin(t * Math.PI * 2) * (stop.radius * 0.28);
+    const breathDist = baseDist * (1.0 + Math.sin(t * Math.PI * 2) * 0.1);
+    const elev = Math.sin(t * Math.PI * 2) * (stop.radius * 0.24);
     outPos.set(
       stop.position.x + Math.cos(angle) * breathDist,
       stop.position.y + elev,
@@ -80,6 +113,8 @@ export class CosmicDriftFlight {
     if (!this.initialized) {
       this.computeOrbitPoint(stop, 0, this.smoothPos);
       this.smoothLook.copy(stop.position);
+      this.posVel.set(0, 0, 0);
+      this.lookVel.set(0, 0, 0);
       this.initialized = true;
     }
 
@@ -104,24 +139,28 @@ export class CosmicDriftFlight {
     const activeStop = this.stops[this.stopIndex];
     const duration = this.phase === 'transit' ? activeStop.transitSec : activeStop.orbitSec;
     const t = THREE.MathUtils.clamp(this.phaseElapsed / duration, 0, 1);
-    const e = easeInOutSine(t);
+    const e = smootherstep(t);
 
     if (this.phase === 'transit') {
-      // Glide fast across open space, decelerating smoothly into the entry point of the orbit
+      // Smooth curved arc with zero acceleration at departure and arrival
       this.computeOrbitPoint(activeStop, 0, this.desiredPos);
       this.desiredPos.lerpVectors(this.transitStartPos, this.desiredPos, e);
-      // Gentle curved arc so transitions feel cinematic and flowing
       this.desiredPos.y += Math.sin(e * Math.PI) * 14.0;
-      this.desiredLook.lerpVectors(this.transitStartLook, activeStop.position, Math.min(1, e * 1.2));
+      this.desiredLook.lerpVectors(this.transitStartLook, activeStop.position, smootherstep(t * 0.95));
     } else {
-      // Slow serene orbit around/through the nebula or glowing world
+      // Gentle slow orbit around/through the nebula or glowing world
       this.computeOrbitPoint(activeStop, t, this.desiredPos);
       this.desiredLook.copy(activeStop.position);
     }
 
-    const alpha = 1 - Math.exp(-dt * (this.phase === 'transit' ? 2.4 : 1.6));
-    this.smoothPos.lerp(this.desiredPos, alpha);
-    this.smoothLook.lerp(this.desiredLook, alpha);
+    // Use sub-stepped critically-damped springs so acceleration & direction changes are always silky
+    const subStep = Math.min(dt, 0.05);
+    const posStiffness = this.phase === 'transit' ? 1.15 : 0.72;
+    const lookStiffness = this.phase === 'transit' ? 0.65 : 0.55;
+    const maxPosSpeed = this.phase === 'transit' ? 24.0 * this.speed : 8.5 * this.speed;
+
+    dampVector(this.smoothPos, this.desiredPos, this.posVel, posStiffness, subStep, maxPosSpeed);
+    dampVector(this.smoothLook, this.desiredLook, this.lookVel, lookStiffness, subStep);
 
     return {
       position: this.smoothPos,
