@@ -20,7 +20,12 @@ export interface CosmicStop {
 export interface CosmicDriftSceneHandle {
   root: THREE.Group;
   stops: CosmicStop[];
-  update: (elapsedSec: number, cameraPos: THREE.Vector3) => void;
+  update: (
+    elapsedSec: number,
+    dt: number,
+    cameraPos: THREE.Vector3,
+    cameraQuat: THREE.Quaternion,
+  ) => void;
 }
 
 function createSoftOrbTexture(): THREE.CanvasTexture {
@@ -800,10 +805,120 @@ export function createCosmicDriftScene(): CosmicDriftSceneHandle {
   prism.position.copy(stops[6].position);
   root.add(prism);
 
+  // Rare fast passing comet/asteroid with a glowing tapered tail (1 every 30–90 seconds)
+  const cometGroup = new THREE.Group();
+  cometGroup.visible = false;
+
+  const cometRock = new THREE.Mesh(
+    new THREE.DodecahedronGeometry(0.55, 0),
+    new THREE.MeshStandardMaterial({ color: '#d6d3cb', roughness: 0.85, metalness: 0.1 }),
+  );
+  cometGroup.add(cometRock);
+
+  const cometHaloMat = new THREE.SpriteMaterial({
+    map: orbTex,
+    color: '#bae6fd',
+    transparent: true,
+    opacity: 0.9,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const cometHalo = new THREE.Sprite(cometHaloMat);
+  cometHalo.scale.set(3.2, 3.2, 1);
+  cometGroup.add(cometHalo);
+
+  // Tapered tail cone stretching along local -Z behind the velocity vector
+  const tailLength = 22;
+  const tailGeo = new THREE.ConeGeometry(1.1, tailLength, 16, 1, true);
+  tailGeo.translate(0, -tailLength / 2, 0); // tip at origin (comet head)
+  tailGeo.rotateX(Math.PI / 2); // point base along -Z
+  const tailMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uColor: { value: new THREE.Color('#bae6fd') },
+      uOpacity: { value: 0.68 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec2 vUv;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      void main() {
+        // vUv.y = 1 near tip (comet head), 0 at far tail end
+        float along = smoothstep(0.0, 0.92, vUv.y);
+        float alpha = pow(along, 1.9) * uOpacity;
+        gl_FragColor = vec4(uColor * alpha, alpha);
+      }
+    `,
+  });
+  const tailMesh = new THREE.Mesh(tailGeo, tailMat);
+  cometGroup.add(tailMesh);
+  root.add(cometGroup);
+
+  const cometVel = new THREE.Vector3();
+  const cometForward = new THREE.Vector3();
+  const cometRight = new THREE.Vector3();
+  const cometUp = new THREE.Vector3();
+  const cometLookTarget = new THREE.Vector3();
+  let cometActive = false;
+  let cometLife = 0;
+  let cometMaxLife = 4.2;
+  // First pass arrives gently after 8–14s, then every 30–90s
+  let cometCooldown = 8 + Math.random() * 6;
+
+  const spawnComet = (cameraPos: THREE.Vector3, cameraQuat: THREE.Quaternion) => {
+    cometForward.set(0, 0, -1).applyQuaternion(cameraQuat).normalize();
+    cometRight.set(1, 0, 0).applyQuaternion(cameraQuat).normalize();
+    cometUp.set(0, 1, 0).applyQuaternion(cameraQuat).normalize();
+
+    const dirSign = Math.random() < 0.5 ? 1 : -1;
+    const distAhead = 46 + Math.random() * 34;
+    const sideOffset = (62 + Math.random() * 24) * dirSign;
+    const elevOffset = (Math.random() - 0.35) * 32;
+
+    cometGroup.position
+      .copy(cameraPos)
+      .addScaledVector(cometForward, distAhead)
+      .addScaledVector(cometRight, sideOffset)
+      .addScaledVector(cometUp, elevOffset);
+
+    // Streak briskly diagonally across the field of view
+    const speed = 52 + Math.random() * 28;
+    cometVel
+      .copy(cometRight)
+      .multiplyScalar(-dirSign)
+      .addScaledVector(cometUp, (Math.random() - 0.5) * 0.42)
+      .addScaledVector(cometForward, (Math.random() - 0.5) * 0.25)
+      .normalize()
+      .multiplyScalar(speed);
+
+    // Randomly pick icy cyan or warm champagne-amber glow
+    const color = Math.random() < 0.65 ? '#bae6fd' : '#fde68a';
+    cometHaloMat.color.set(color);
+    tailMat.uniforms.uColor.value.set(color);
+
+    cometLookTarget.copy(cometGroup.position).add(cometVel);
+    cometGroup.lookAt(cometLookTarget);
+
+    cometActive = true;
+    cometLife = 0;
+    cometMaxLife = 3.2 + Math.random() * 1.4;
+    cometGroup.visible = true;
+  };
+
   return {
     root,
     stops,
-    update(elapsedSec: number, cameraPos: THREE.Vector3) {
+    update(elapsedSec: number, dt: number, cameraPos: THREE.Vector3, cameraQuat: THREE.Quaternion) {
       skyDome.position.copy(cameraPos);
       for (const mat of animatedMats) {
         mat.uniforms.uTime.value = elapsedSec;
@@ -814,6 +929,31 @@ export function createCosmicDriftScene(): CosmicDriftSceneHandle {
       prism.rotation.y = -elapsedSec * 0.016;
       jewelWorld.rotation.y = elapsedSec * 0.08;
       oceanTwins.rotation.y = elapsedSec * 0.06;
+
+      if (cometActive) {
+        cometLife += dt;
+        cometGroup.position.addScaledVector(cometVel, dt);
+        cometRock.rotation.x += dt * 1.6;
+        cometRock.rotation.y += dt * 2.1;
+
+        // Soft fade in & fade out
+        const fadeIn = Math.min(1, cometLife / 0.45);
+        const fadeOut = Math.min(1, Math.max(0, (cometMaxLife - cometLife) / 0.85));
+        const alpha = fadeIn * fadeOut;
+        tailMat.uniforms.uOpacity.value = 0.72 * alpha;
+        cometHaloMat.opacity = 0.9 * alpha;
+
+        if (cometLife >= cometMaxLife) {
+          cometActive = false;
+          cometGroup.visible = false;
+          cometCooldown = 30 + Math.random() * 60; // 30 to 90 seconds between passes
+        }
+      } else {
+        cometCooldown -= dt;
+        if (cometCooldown <= 0) {
+          spawnComet(cameraPos, cameraQuat);
+        }
+      }
     },
   };
 }

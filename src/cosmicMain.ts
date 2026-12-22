@@ -147,6 +147,7 @@ window.addEventListener('resize', () => {
 
 const clock = new THREE.Clock();
 const worldCamPos = new THREE.Vector3();
+const worldCamQuat = new THREE.Quaternion();
 const xrLookMatrix = new THREE.Matrix4();
 const xrBaseQuat = new THREE.Quaternion();
 const xrRollQuat = new THREE.Quaternion();
@@ -186,6 +187,7 @@ renderer.setAnimationLoop(() => {
   }
 
   camera.getWorldPosition(worldCamPos);
-  cosmic.update(clock.elapsedTime, worldCamPos);
+  camera.getWorldQuaternion(worldCamQuat);
+  cosmic.update(clock.elapsedTime, dt, worldCamPos, worldCamQuat);
   renderer.render(scene, camera);
 });
